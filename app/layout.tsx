@@ -15,6 +15,8 @@ import "./quote-document.css";
 import "./quote-stage-documents.css";
 import "./share-upload.css";
 import "./admin-mvp.css";
+import "./readability.css";
+import "./global-typography.css";
 
 export const metadata: Metadata = {
   title: "Eurêka Group — MVP Documents",

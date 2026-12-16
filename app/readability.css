@@ -1,0 +1,445 @@
+/* Lisibilité globale — les règles visuelles existantes restent inchangées. */
+nav button,
+.sidebar-bottom button {
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+nav button > span,
+.sidebar-bottom button > span,
+.metier-select .watch-icon {
+  font-size: 20px;
+}
+
+.workspace-label,
+.metier-select small,
+.profile small,
+.eyebrow,
+.panel-title p,
+.project-name small,
+.activity small,
+.metrics small,
+.table-head,
+.legend span,
+.role-note,
+.section-row span small,
+.simple-heading p,
+.simple-heading > span,
+.simple-filters button,
+.simple-tiles small,
+.mvp-received small,
+.mvp-form-grid small,
+.mvp-small-modal label small {
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.profile b,
+.metier-select b,
+.project-name b,
+.activity b,
+.section-row span b,
+.quick button b,
+.notification-tiles b,
+.simple-tiles b,
+.mvp-card-grid > button h3 {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.primary,
+.section-hero button,
+.mvp-board-head > button,
+.mvp-board-head .primary,
+.modal-actions button,
+.circle-add,
+.project-tabs button,
+.account-options button,
+.account-fields button {
+  min-height: 42px;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.search,
+.round,
+.circle-add,
+.project-close,
+.account-trigger,
+.account-modal-close {
+  min-width: 42px;
+}
+
+.search,
+.round,
+.primary {
+  height: 42px;
+}
+
+.search input,
+.modal input,
+.modal select,
+.mvp-form-grid input,
+.mvp-form-grid select,
+.mvp-small-modal input,
+.mvp-small-modal textarea,
+.account-fields input,
+.role-switch select {
+  font-size: 13px;
+}
+
+.search input {
+  min-height: 40px;
+}
+
+.section-hero p,
+.project-info-grid article p,
+.mvp-board-head p,
+.empty-state,
+.notification-tiles small,
+.notification-tiles em,
+.mvp-empty,
+.project-document-empty p,
+.project-upload-status {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.status,
+.section-row em,
+.filters button,
+.simple-filters button,
+.project-tab-title em,
+.legend b,
+.progress b,
+.project-row time {
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.metrics article {
+  min-height: 93px;
+  height: auto;
+}
+
+.metrics b {
+  font-size: 26px;
+}
+
+.metric-icon,
+.round,
+.circle-add {
+  display: grid;
+  place-items: center;
+}
+
+.metric-icon {
+  width: 42px;
+  height: 42px;
+  font-size: 21px;
+}
+
+.mvp-card-grid > button,
+.simple-tiles > button,
+.notification-tiles > button,
+.section-row,
+.quick > div > button {
+  min-height: 44px;
+}
+
+.project-tabs button {
+  white-space: normal;
+}
+
+.account-menu button,
+.account-options button,
+.account-fields label,
+.account-fields small,
+.account-menu small,
+.account-menu b {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+.global-project-state-filters,
+.global-project-permissions,
+.global-project-mode-bar {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+
+.global-project-state-filters button {
+  min-height:36px;
+  border:1px solid #80552e;
+  border-radius:18px;
+  background:#4b2b16;
+  color:#d5bb91;
+  padding:7px 12px;
+  font-size:12px;
+}
+
+.global-project-state-filters button.active {
+  background:#d69b3a;
+  color:#fff;
+  border-color:#d69b3a;
+}
+
+.global-project-mode-bar {
+  justify-content:center;
+  position:relative;
+  padding-right:150px;
+  background:#3a2010;
+  border-bottom:1px solid #70451f;
+}
+
+.global-project-mode-bar .global-project-tabs {
+  flex:1;
+}
+
+.global-project-organization-toggle {
+  position:absolute;
+  right:10px;
+  min-height:38px;
+  border:1px solid #c18a3d;
+  border-radius:8px;
+  background:#4b2b16;
+  color:#efd39f;
+  padding:8px 10px;
+  font-size:12px;
+}
+
+.global-project-organization-toggle.active {
+  background:#d69b3a;
+  color:#fff;
+}
+
+.global-project-permissions {
+  margin-top:8px;
+  font-size:12px;
+}
+
+.global-project-permissions label {
+  display:flex;
+  align-items:center;
+  gap:5px;
+}
+
+.global-project-task-delete {
+  width:100%;
+  min-height:38px;
+  border:1px solid #b95b48;
+  border-radius:8px;
+  background:#65301d;
+  color:#fff;
+  margin-top:8px;
+  font-size:12px;
+}
+
+.global-project-overview-toolbar,
+.global-project-tracking-panel>header,
+.global-project-time-toolbar,
+.global-project-time-chart>header,
+.global-project-time-by-task>header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+
+.global-project-overview-toolbar,
+.global-project-tracking-panel>header {
+  margin-bottom:14px;
+  padding:14px 16px;
+  border:1px solid #74471f;
+  border-radius:12px;
+  background:#4b2b16;
+}
+
+.global-project-overview-toolbar h3,
+.global-project-tracking-panel h3,
+.global-project-time-chart h4,
+.global-project-time-by-task h4 {
+  margin:4px 0 0;
+  color:#f0d39f;
+  font-family:Georgia,serif;
+}
+
+.global-project-overview-toolbar span,
+.global-project-tracking-panel header span,
+.global-project-time-chart header span,
+.global-project-time-by-task header span {
+  color:#d6a24f;
+  font-size:10px;
+  letter-spacing:1px;
+}
+
+.global-project-overview-toolbar button,
+.global-project-tracking-panel>header button {
+  min-height:40px;
+  border:1px solid #c18a3d;
+  border-radius:8px;
+  background:#6a411d;
+  color:#fff;
+  padding:8px 12px;
+  font-size:12px;
+}
+
+.global-project-widget-editor {
+  display:grid;
+  gap:8px;
+  margin-bottom:14px;
+  padding:14px;
+  border:1px solid #80552e;
+  border-radius:12px;
+  background:#3f2515;
+}
+
+.global-project-widget-editor h4 {margin:0 0 4px;color:#efd39f}
+.global-project-widget-editor>div {display:flex;gap:6px}
+.global-project-widget-editor>div button {
+  min-height:36px;
+  border:1px solid #80552e;
+  border-radius:7px;
+  background:#5b3417;
+  color:#efd39f;
+  padding:7px 10px;
+}
+.global-project-widget-editor>div button:first-child {flex:1;text-align:left}
+
+.global-project-widget-grid {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  margin-bottom:14px;
+}
+
+.global-project-widget {
+  min-height:145px;
+  border:1px solid #946126;
+  border-radius:12px;
+  background:#56351d;
+  color:#f0d39f;
+  padding:16px;
+  text-align:left;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.global-project-widget span {font-size:10px;color:#d6a24f;letter-spacing:1px}
+.global-project-widget strong {font:20px Georgia}
+.global-project-widget p {margin:0;color:#cbb08b;font-size:12px}
+.global-project-widget em {margin-top:auto;color:#e4b15d;font-size:11px;font-style:normal}
+
+.global-project-session-strip {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+  gap:10px;
+  margin-bottom:14px;
+}
+
+.global-project-session-card {
+  min-height:150px;
+  border:1px solid #946126;
+  border-radius:12px;
+  background:#56351d;
+  color:#f0d39f;
+  padding:14px;
+  text-align:left;
+  display:flex;
+  flex-direction:column;
+  gap:7px;
+}
+.global-project-session-card span {font-size:10px;color:#d6a24f}
+.global-project-session-card strong {font:17px Georgia}
+.global-project-session-card small {color:#cbb08b}
+.global-project-session-card p {font-size:11px;line-height:1.45;margin:0}
+
+.global-project-time-toolbar,
+.global-project-time-chart,
+.global-project-time-by-task {
+  margin-bottom:14px;
+  padding:16px;
+  border:1px solid #74471f;
+  border-radius:12px;
+  background:#56351d;
+}
+
+.global-project-time-toolbar>div {display:flex;flex-direction:column;gap:5px}
+.global-project-time-toolbar span {color:#d6a24f;font-size:10px}
+.global-project-time-toolbar strong {font:24px Georgia;color:#f0d39f}
+
+.global-project-bar-chart {
+  height:190px;
+  display:flex;
+  align-items:flex-end;
+  gap:18px;
+  padding-top:18px;
+}
+
+.global-project-bar-row {
+  height:180px;
+  min-width:90px;
+  display:grid;
+  grid-template-rows:20px 1fr auto;
+  align-items:end;
+  text-align:center;
+  gap:5px;
+  color:#cbb08b;
+  font-size:11px;
+}
+.global-project-bar-row i {height:115px;border-left:1px solid #74471f;border-bottom:1px solid #74471f;display:flex;align-items:flex-end}
+.global-project-bar-row i b {width:100%;display:block;background:#d69b3a;border-radius:5px 5px 0 0}
+.global-project-bar-row strong {color:#f0d39f;font-size:10px}
+
+.global-project-time-by-task>header {margin-bottom:10px}
+.global-project-time-by-task article {
+  display:grid;
+  grid-template-columns:minmax(140px,1fr) minmax(120px,.5fr) auto;
+  gap:10px;
+  align-items:center;
+  min-height:48px;
+  border-top:1px solid #74471f;
+  color:#cbb08b;
+  font-size:12px;
+}
+.global-project-time-by-task article strong {color:#f0d39f}
+
+@media (max-width: 760px) {
+  nav button {
+    min-height: 48px;
+  }
+
+  nav button > span,
+  .sidebar-bottom button > span {
+    font-size: 22px;
+  }
+
+  .primary,
+  .section-hero button,
+  .mvp-board-head > button,
+  .mvp-board-head .primary,
+  .modal-actions button {
+    min-height: 44px;
+  }
+
+  .metrics,
+  .section-stats {
+    gap: 10px;
+  }
+
+  .project-row,
+  .section-row {
+    min-height: 68px;
+  }
+}

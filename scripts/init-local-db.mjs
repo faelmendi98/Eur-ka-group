@@ -19,7 +19,7 @@ if (!dbPath) {
   process.exit(0);
 }
 
-const migrationFiles = ['drizzle/0000_eureka_v1.sql', 'drizzle/0001_eureka_accounts.sql', 'drizzle/0002_eureka_identifiers.sql', 'drizzle/0003_global_projects.sql', 'drizzle/0004_global_project_work_items.sql', 'drizzle/0005_global_project_task_subjects.sql', 'drizzle/0006_global_project_task_collaboration.sql', 'drizzle/0007_global_project_notes.sql'];
+const migrationFiles = ['drizzle/0000_eureka_v1.sql', 'drizzle/0001_eureka_accounts.sql', 'drizzle/0002_eureka_identifiers.sql', 'drizzle/0003_global_projects.sql', 'drizzle/0004_global_project_work_items.sql', 'drizzle/0005_global_project_task_subjects.sql', 'drizzle/0006_global_project_task_collaboration.sql', 'drizzle/0007_global_project_notes.sql', 'drizzle/0008_project_organization_permissions.sql', 'drizzle/0009_project_sessions_participants_permissions.sql', 'drizzle/0010_example_projects_and_typography.sql'];
 const db = new DatabaseSync(dbPath);
 
 function splitSqlStatements(sql) {
@@ -133,10 +133,10 @@ for (const relativePath of migrationFiles) {
   const absolutePath = path.join(rootDir, relativePath);
   const sql = fs.readFileSync(absolutePath, 'utf8');
   const normalized = sql
-    .replace(/CREATE TABLE\s+/gi, 'CREATE TABLE IF NOT EXISTS ')
-    .replace(/CREATE UNIQUE INDEX\s+/gi, 'CREATE UNIQUE INDEX IF NOT EXISTS ')
-    .replace(/CREATE INDEX\s+/gi, 'CREATE INDEX IF NOT EXISTS ')
-    .replace(/CREATE TRIGGER\s+/gi, 'CREATE TRIGGER IF NOT EXISTS ')
+    .replace(/CREATE TABLE(?!\s+IF\s+NOT\s+EXISTS)\s+/gi, 'CREATE TABLE IF NOT EXISTS ')
+    .replace(/CREATE UNIQUE INDEX(?!\s+IF\s+NOT\s+EXISTS)\s+/gi, 'CREATE UNIQUE INDEX IF NOT EXISTS ')
+    .replace(/CREATE INDEX(?!\s+IF\s+NOT\s+EXISTS)\s+/gi, 'CREATE INDEX IF NOT EXISTS ')
+    .replace(/CREATE TRIGGER(?!\s+IF\s+NOT\s+EXISTS)\s+/gi, 'CREATE TRIGGER IF NOT EXISTS ')
     .replace(/INSERT INTO\s+/gi, 'INSERT OR IGNORE INTO ');
 
   for (const statement of splitSqlStatements(normalized)) {
