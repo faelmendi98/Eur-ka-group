@@ -214,7 +214,7 @@ async function sessionState(env: V1Env, auth: Auth) {
   let users: unknown[] = [];
   if (auth.globalAdmin) {
     const identifiers=(await env.DB.prepare("SELECT id,display_name,eureka_email FROM users ORDER BY created_at").all<{id:string;display_name:string;eureka_email:string|null}>()).results;
-    for(const user of identifiers)await ensureEurekaEmail(env,user.id,user.display_name,user.eureka_email);
+    await Promise.all(identifiers.map(user=>ensureEurekaEmail(env,user.id,user.display_name,user.eureka_email)));
     users = (await env.DB.prepare("SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,COALESCE(tm.trade_id,'all-trades') trade_id,CASE WHEN gr.role='admin_eureka' THEN 'Tous les métiers' WHEN t.name IS NOT NULL THEN t.name ELSE 'Adhésion en attente' END trade_name,COALESCE(tm.role,gr.role,'pending') role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating FROM users u LEFT JOIN trade_memberships tm ON tm.user_id=u.id AND tm.status='active' LEFT JOIN trades t ON t.id=tm.trade_id LEFT JOIN global_roles gr ON gr.user_id=u.id AND gr.role='admin_eureka' ORDER BY u.display_name").all()).results;
   } else if (tradeIds.length) {
     users = (await env.DB.prepare(`SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,tm.trade_id,t.name trade_name,tm.role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating FROM trade_memberships tm JOIN users u ON u.id=tm.user_id JOIN trades t ON t.id=tm.trade_id WHERE tm.trade_id IN (${tradeIds.map(()=>"?").join(",")}) AND tm.status!='archived' ORDER BY u.display_name`).bind(...tradeIds).all()).results;
@@ -226,7 +226,7 @@ async function sessionState(env: V1Env, auth: Auth) {
   const globalProjects = auth.globalAdmin
     ? (await env.DB.prepare("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.is_example=0 OR gp.created_by=? ORDER BY gp.created_at DESC").bind(auth.id).all<Record<string,unknown>>()).results
     : (await env.DB.prepare("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.created_by=? OR EXISTS (SELECT 1 FROM global_project_participants gpp WHERE gpp.project_id=gp.id AND gpp.user_id=?) ORDER BY gp.created_at DESC").bind(auth.id,auth.id).all<Record<string,unknown>>()).results;
-  for(const project of globalProjects){
+  await Promise.all(globalProjects.map(async project=>{
     project.participants=(await env.DB.prepare("SELECT gpp.user_id,u.display_name,u.email,gpp.status,gpp.invited_at,gpp.accepted_at,CASE WHEN EXISTS (SELECT 1 FROM global_roles gr WHERE gr.user_id=u.id AND gr.role='admin_eureka') THEN 'Admin Eurêka' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role IN ('admin_metier','specialiste_metier')) THEN 'Admin métier' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='mandataire') THEN 'Mandataire' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='freelance') THEN 'Freelance' ELSE 'Membre' END role FROM global_project_participants gpp JOIN users u ON u.id=gpp.user_id WHERE gpp.project_id=? ORDER BY CASE WHEN gpp.user_id=? THEN 0 ELSE 1 END,u.display_name").bind(project.id,auth.id).all()).results;
     project.specification=await env.DB.prepare("SELECT content_json,locked,locked_by,updated_at FROM global_project_specifications WHERE project_id=?").bind(project.id).first()||null;
     project.permissions=(await env.DB.prepare("SELECT user_id,can_modify,can_delete,can_import,can_export,can_move FROM global_project_permissions WHERE project_id=?").bind(project.id).all()).results;
@@ -234,7 +234,7 @@ async function sessionState(env: V1Env, auth: Auth) {
     for(const session of project.sessions as Record<string,unknown>[]){
       try{session.report=typeof session.report_json==="string"?JSON.parse(session.report_json):session.report_json||{}}catch{session.report={}}
       delete session.report_json;
-      session.documents=(await env.DB.prepare("SELECT d.id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_session_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.session_id=? ORDER BY d.created_at,d.id").bind(session.id).all<Record<string,unknown>>()).results.map(document=>({...document,download_url:`/api/v1/global-project-session-documents/${document.id}/download`}));
+      session.documents=(await env.DB.prepare("SELECT d.id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.source_kind='session' AND d.source_id=? AND d.project_id=? ORDER BY d.created_at,d.id").bind(session.id,project.id).all<Record<string,unknown>>()).results.map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
     }
     project.time_entries=(await env.DB.prepare("SELECT te.id,te.session_id,te.task_id,te.subject,te.person_id,u.display_name person_name,te.minutes,te.started_at,te.ended_at FROM global_project_time_entries te JOIN users u ON u.id=te.person_id WHERE te.project_id=? ORDER BY te.started_at,te.id").bind(project.id).all()).results;
     const preferences=await env.DB.prepare("SELECT widget_order FROM global_project_overview_preferences WHERE project_id=? AND user_id=?").bind(project.id,auth.id).first<{widget_order:string}>();
@@ -243,15 +243,17 @@ async function sessionState(env: V1Env, auth: Auth) {
     project.milestones=(await env.DB.prepare("SELECT id,title,due_at,position,created_at FROM global_project_milestones WHERE project_id=? ORDER BY position,created_at").bind(project.id).all()).results;
     project.notes=(await env.DB.prepare("SELECT n.id,n.project_id,n.title,n.subject,n.description,n.created_by author_user_id,COALESCE(u.display_name,'Utilisateur retiré') author_name,n.created_at,COALESCE(n.status,'todo') status FROM global_project_notes n LEFT JOIN users u ON u.id=n.created_by WHERE n.project_id=? ORDER BY n.created_at DESC,n.id DESC").bind(project.id).all()).results;
     project.task_subjects=(await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE project_id=? ORDER BY name").bind(project.id).all()).results;
+    project.folders=(await env.DB.prepare("SELECT id,project_id,parent_id,name,created_at FROM global_project_folders WHERE project_id=? ORDER BY parent_id,name").bind(project.id).all()).results;
+    project.documents=(await env.DB.prepare("SELECT d.id,d.project_id,d.folder_id,d.source_kind,d.source_id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.project_id=? ORDER BY d.created_at,d.id").bind(project.id).all<Record<string,unknown>>()).results.map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
     project.tasks=(await env.DB.prepare("SELECT t.id,t.title,t.subject,t.description,t.due_at,t.assignee_user_id,u.display_name assignee_name,t.status,t.priority,t.created_at,t.updated_at FROM global_project_tasks t LEFT JOIN users u ON u.id=t.assignee_user_id WHERE t.project_id=? ORDER BY t.created_at,t.id").bind(project.id).all<Record<string,unknown>>()).results;
     const knownSubjects=new Set((project.task_subjects as Record<string,unknown>[]).map(subject=>String(subject.name).toLocaleLowerCase("fr")));
-    for(const task of project.tasks as Record<string,unknown>[]){
+    await Promise.all((project.tasks as Record<string,unknown>[]).map(async task=>{
       const subject=String(task.subject||"Général");
       if(!knownSubjects.has(subject.toLocaleLowerCase("fr"))){(project.task_subjects as Record<string,unknown>[]).push({id:`legacy-${project.id}-${subject}`,name:subject});knownSubjects.add(subject.toLocaleLowerCase("fr"));}
-      task.documents=(await env.DB.prepare("SELECT d.id,d.original_name,d.mime_type,d.size_bytes,d.uploaded_by,u.display_name uploaded_by_name,d.created_at FROM global_project_task_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.task_id=? ORDER BY d.created_at,d.id").bind(task.id).all()).results.map(document=>({...document,download_url:`/api/v1/global-project-task-documents/${document.id}/download`}));
+      task.documents=(await env.DB.prepare("SELECT d.id,d.original_name,d.mime_type,d.size_bytes,d.uploaded_by,u.display_name uploaded_by_name,d.created_at FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.source_kind='task' AND d.source_id=? AND d.project_id=? ORDER BY d.created_at,d.id").bind(task.id,project.id).all()).results.map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
       task.activity=(await env.DB.prepare("SELECT e.id,e.event_type,e.summary,e.metadata_json,e.created_at,e.actor_user_id,COALESCE(u.display_name,'Utilisateur retiré') actor_name FROM global_project_task_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.task_id=? ORDER BY e.created_at,e.id").bind(task.id).all()).results;
-    }
-  }
+    }));
+  }));
   const globalNotes=(await env.DB.prepare("SELECT n.id,n.project_id,n.title,n.subject,n.description,n.created_by author_user_id,u.display_name author_name,n.created_at,COALESCE(n.status,'todo') status,gp.title project_title FROM global_project_notes n JOIN users u ON u.id=n.created_by LEFT JOIN global_projects gp ON gp.id=n.project_id WHERE n.created_by=? ORDER BY n.created_at DESC,n.id DESC").bind(auth.id).all()).results;
   const typographyRow=await env.DB.prepare("SELECT value_json FROM global_typography_settings WHERE setting_key='sitewide'").first<{value_json:unknown}>();
   let typography=defaultTypography;
@@ -645,14 +647,45 @@ async function createGlobalProjectNote(request:Request,env:V1Env,auth:Auth,proje
 }
 
 async function updateGlobalProjectNote(request:Request,env:V1Env,auth:Auth,noteId:string){
-  if(request.method!=="PATCH")return fail("Méthode non autorisée.",405);
   const note=await env.DB.prepare("SELECT id,project_id,created_by FROM global_project_notes WHERE id=?").bind(noteId).first<{id:string;project_id:string|null;created_by:string}>();
   if(!note)return fail("Note introuvable.",404);
+  if(request.method==="DELETE"){
+    if(note.project_id){
+      const project=await globalProjectContributor(env,auth,note.project_id);
+      if(!project)return fail("Projet introuvable ou inaccessible.",404);
+      if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      if(!await globalProjectPermission(env,auth,note.project_id,"delete"))return fail("Vous ne disposez pas du droit de suppression sur ce projet.",403,"permission_delete_required");
+    }else if(note.created_by!==auth.id&&!auth.globalAdmin)return fail("Vous ne pouvez supprimer que vos propres notes.",403,"permission_delete_required");
+    await env.DB.prepare("DELETE FROM global_project_notes WHERE id=?").bind(noteId).run();
+    return reply({id:noteId,deleted:true});
+  }
+  if(request.method!=="PATCH")return fail("Méthode non autorisée.",405);
+  const input=await body(request);
+  if(input&&Object.prototype.hasOwnProperty.call(input,"targetProjectId")){
+    if(!auth.globalAdmin&&note.created_by!==auth.id&&!note.project_id)return fail("Vous ne pouvez déplacer que vos propres notes.",403,"permission_move_required");
+    if(note.project_id){
+      const source=await globalProjectContributor(env,auth,note.project_id);
+      if(!source)return fail("Projet source introuvable ou inaccessible.",404);
+      if(source.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      if(!await globalProjectDocumentPermission(env,auth,note.project_id,"move"))return fail("Vous ne disposez pas du droit de déplacement dans le projet source.",403,"permission_move_required");
+    }
+    const rawTarget=input.targetProjectId;
+    const targetProjectId=typeof rawTarget==="string"?cleanText(rawTarget,80):"";
+    if(rawTarget!==null&&rawTarget!==undefined&&!targetProjectId)return fail("Le projet de destination est invalide.",400,"invalid_destination");
+    if(!targetProjectId&&note.created_by!==auth.id&&!auth.globalAdmin)return fail("Seul l’auteur peut déplacer une note vers son bloc note personnel.",403,"permission_move_required");
+    if(targetProjectId){
+      const target=await globalProjectContributor(env,auth,targetProjectId);
+      if(!target)return fail("Projet de destination introuvable ou inaccessible.",404);
+      if(target.status==="archived")return fail("Le projet de destination est archivé.",409,"project_archived");
+      if(!await globalProjectDocumentPermission(env,auth,targetProjectId,"move"))return fail("Vous ne disposez pas du droit de déplacement dans le projet de destination.",403,"permission_move_required");
+    }
+    await env.DB.prepare("UPDATE global_project_notes SET project_id=? WHERE id=?").bind(targetProjectId||null,noteId).run();
+    return reply({id:noteId,project_id:targetProjectId||null});
+  }
   if(note.created_by!==auth.id&&!auth.globalAdmin){
     if(!note.project_id)return fail("Vous ne pouvez modifier que vos propres notes.",403,"permission_modify_required");
     if(!await globalProjectPermission(env,auth,note.project_id,"modify"))return fail("Vous ne disposez pas du droit de modification sur ce projet.",403,"permission_modify_required");
   }
-  const input=await body(request);
   const status=cleanText(input?.status,20);
   if(!["todo","in_progress","treated"].includes(status))return fail("Statut de note invalide.",400,"invalid_note_status");
   await env.DB.prepare("UPDATE global_project_notes SET status=? WHERE id=?").bind(status,noteId).run();
@@ -672,15 +705,17 @@ async function recordGlobalTaskEvent(env:V1Env,auth:Auth,projectId:string,taskId
 
 async function handleGlobalTaskDocument(request:Request,env:V1Env,auth:Auth,documentId?:string,action?:string){
   if(request.method!=="GET"||!documentId||action!=="download")return fail("Méthode non autorisée.",405);
-  const document=await env.DB.prepare("SELECT * FROM global_project_task_documents WHERE id=?").bind(documentId).first<Record<string,unknown>>();
+  const document=await env.DB.prepare("SELECT * FROM global_project_documents WHERE id=?").bind(documentId).first<Record<string,unknown>>();
   if(!document||!await globalProjectContributor(env,auth,String(document.project_id)))return fail("Document introuvable ou inaccessible.",404);
   if(!await globalProjectDocumentPermission(env,auth,String(document.project_id),"export"))return fail("Vous ne disposez pas du droit d’exportation.",403,"permission_export_required");
   const object=await env.BUCKET.get(String(document.storage_key));
   if(!object)return fail("Document introuvable.",404,"missing_object");
   const headers=new Headers();
-  headers.set("content-type",String(document.mime_type));
+  const contentType=String(document.mime_type);
+  const inline=new URL(request.url).searchParams.get("inline")==="1"&&["application/pdf","text/plain"].includes(contentType);
+  headers.set("content-type",contentType);
   headers.set("content-length",String(document.size_bytes));
-  headers.set("content-disposition",`attachment; filename*=UTF-8''${encodeURIComponent(String(document.original_name))}`);
+  headers.set("content-disposition",`${inline?"inline":"attachment"}; filename*=UTF-8''${encodeURIComponent(String(document.original_name))}`);
   headers.set("cache-control","private, no-store");
   headers.set("x-content-type-options","nosniff");
   return new Response(object.body,{headers});
@@ -688,15 +723,17 @@ async function handleGlobalTaskDocument(request:Request,env:V1Env,auth:Auth,docu
 
 async function handleGlobalSessionDocument(request:Request,env:V1Env,auth:Auth,documentId?:string,action?:string){
   if(request.method!=="GET"||!documentId||action!=="download")return fail("Méthode non autorisée.",405);
-  const document=await env.DB.prepare("SELECT * FROM global_project_session_documents WHERE id=?").bind(documentId).first<Record<string,unknown>>();
+  const document=await env.DB.prepare("SELECT * FROM global_project_documents WHERE id=?").bind(documentId).first<Record<string,unknown>>();
   if(!document||!await globalProjectContributor(env,auth,String(document.project_id)))return fail("Document introuvable ou inaccessible.",404);
   if(!await globalProjectDocumentPermission(env,auth,String(document.project_id),"export"))return fail("Vous ne disposez pas du droit d’exportation.",403,"permission_export_required");
   const object=await env.BUCKET.get(String(document.storage_key));
   if(!object)return fail("Document introuvable.",404,"missing_object");
   const headers=new Headers();
-  headers.set("content-type",String(document.mime_type));
+  const contentType=String(document.mime_type);
+  const inline=new URL(request.url).searchParams.get("inline")==="1"&&["application/pdf","text/plain"].includes(contentType);
+  headers.set("content-type",contentType);
   headers.set("content-length",String(document.size_bytes));
-  headers.set("content-disposition",`attachment; filename*=UTF-8''${encodeURIComponent(String(document.original_name))}`);
+  headers.set("content-disposition",`${inline?"inline":"attachment"}; filename*=UTF-8''${encodeURIComponent(String(document.original_name))}`);
   headers.set("cache-control","private, no-store");
   headers.set("x-content-type-options","nosniff");
   return new Response(object.body,{headers});
@@ -758,7 +795,7 @@ async function handleExampleProject(request:Request,env:V1Env,auth:Auth){
   ]);
   const documentId=`${projectId}_document_1`;
   const objectKey=`global-projects/${projectId}/tasks/${tasks[0].id}/${documentId}`;
-  const documentExists=await env.DB.prepare("SELECT id FROM global_project_task_documents WHERE id=?").bind(documentId).first();
+  const documentExists=await env.DB.prepare("SELECT id FROM global_project_documents WHERE id=?").bind(documentId).first();
   if(!documentExists){
     const content=new TextEncoder().encode("Document de démonstration Eurêka.\nProjet exemple — prototype technique.\nCe fichier est isolé des projets réels.\n");
     try{
@@ -766,13 +803,105 @@ async function handleExampleProject(request:Request,env:V1Env,auth:Auth){
     }catch(error){
       if(!await env.BUCKET.get(objectKey))throw error;
     }
-    await env.DB.prepare("INSERT INTO global_project_task_documents (id,project_id,task_id,uploaded_by,original_name,storage_key,mime_type,size_bytes) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING").bind(documentId,projectId,tasks[0].id,auth.id,"note-technique-exemple.txt",objectKey,"text/plain; charset=utf-8",content.length).run();
+    await env.DB.prepare("INSERT INTO global_project_documents (id,project_id,source_kind,source_id,source_project_id,uploaded_by,original_name,storage_key,mime_type,size_bytes) VALUES (?,?,'task',?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING").bind(documentId,projectId,tasks[0].id,projectId,auth.id,"note-technique-exemple.txt",objectKey,"text/plain; charset=utf-8",content.length).run();
   }
   await audit(env,auth,"global_project.example_created","global_project",projectId,null);
   return reply({id:projectId,existing:false},201);
 }
 
+async function handleGlobalProjectFolders(request:Request,env:V1Env,auth:Auth,projectId:string,folderId?:string){
+  const project=await globalProjectContributor(env,auth,projectId);
+  if(!project)return fail("Projet introuvable ou inaccessible.",404);
+  if(request.method==="GET"&&!folderId)return reply({folders:(await env.DB.prepare("SELECT id,project_id,parent_id,name,created_at FROM global_project_folders WHERE project_id=? ORDER BY parent_id,name").bind(projectId).all()).results});
+  if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+  if(request.method==="POST"&&!folderId){
+    if(!await globalProjectDocumentPermission(env,auth,projectId,"import"))return fail("Vous ne disposez pas du droit de création de dossier.",403,"permission_import_required");
+    const input=await body(request),name=cleanText(input?.name,120),parentId=cleanText(input?.parentId,80)||null;
+    if(!name)return fail("Le nom du dossier est obligatoire.",400,"invalid_folder_name");
+    if(parentId&&!await env.DB.prepare("SELECT id FROM global_project_folders WHERE id=? AND project_id=?").bind(parentId,projectId).first())return fail("Le dossier parent n’existe pas dans ce projet.",404,"folder_not_found");
+    const duplicate=parentId
+      ? await env.DB.prepare("SELECT id FROM global_project_folders WHERE project_id=? AND parent_id=? AND lower(name)=lower(?)").bind(projectId,parentId,name).first()
+      : await env.DB.prepare("SELECT id FROM global_project_folders WHERE project_id=? AND parent_id IS NULL AND lower(name)=lower(?)").bind(projectId,name).first();
+    if(duplicate)return fail("Un dossier de même nom existe déjà à cet emplacement.",409,"folder_name_conflict");
+    const newFolderId=id("gfolder");
+    await env.DB.prepare("INSERT INTO global_project_folders (id,project_id,parent_id,name,created_by) VALUES (?,?,?,?,?)").bind(newFolderId,projectId,parentId,name,auth.id).run();
+    return reply({id:newFolderId,project_id:projectId,parent_id:parentId,name},201);
+  }
+  if(!folderId)return fail("Route de dossier introuvable.",404);
+  const folder=await env.DB.prepare("SELECT id,project_id,parent_id,name FROM global_project_folders WHERE id=? AND project_id=?").bind(folderId,projectId).first<{id:string;project_id:string;parent_id:string|null;name:string}>();
+  if(!folder)return fail("Dossier introuvable.",404);
+  if(request.method==="PATCH"){
+    if(!await globalProjectPermission(env,auth,projectId,"modify"))return fail("Vous ne disposez pas du droit de modification sur ce projet.",403,"permission_modify_required");
+    const input=await body(request),name=cleanText(input?.name,120);
+    if(!name)return fail("Le nom du dossier est obligatoire.",400,"invalid_folder_name");
+    const duplicate=folder.parent_id
+      ? await env.DB.prepare("SELECT id FROM global_project_folders WHERE project_id=? AND parent_id=? AND lower(name)=lower(?) AND id!=?").bind(projectId,folder.parent_id,name,folderId).first()
+      : await env.DB.prepare("SELECT id FROM global_project_folders WHERE project_id=? AND parent_id IS NULL AND lower(name)=lower(?) AND id!=?").bind(projectId,name,folderId).first();
+    if(duplicate)return fail("Un dossier de même nom existe déjà à cet emplacement.",409,"folder_name_conflict");
+    await env.DB.prepare("UPDATE global_project_folders SET name=? WHERE id=? AND project_id=?").bind(name,folderId,projectId).run();
+    return reply({id:folderId,name});
+  }
+  if(request.method==="DELETE"){
+    if(!await globalProjectDocumentPermission(env,auth,projectId,"delete"))return fail("Vous ne disposez pas du droit de suppression sur ce projet.",403,"permission_delete_required");
+    const child=await env.DB.prepare("SELECT id FROM global_project_folders WHERE project_id=? AND parent_id=? LIMIT 1").bind(projectId,folderId).first();
+    const document=await env.DB.prepare("SELECT id FROM global_project_documents WHERE project_id=? AND folder_id=? LIMIT 1").bind(projectId,folderId).first();
+    if(child||document)return fail("Le dossier doit être vide avant sa suppression.",409,"folder_not_empty");
+    await env.DB.prepare("DELETE FROM global_project_folders WHERE id=? AND project_id=?").bind(folderId,projectId).run();
+    return reply({id:folderId,deleted:true});
+  }
+  return fail("Méthode non autorisée.",405);
+}
+
+async function handleGlobalProjectDocuments(request:Request,env:V1Env,auth:Auth,projectId:string,documentId?:string,action?:string){
+  const sourceProject=await globalProjectContributor(env,auth,projectId);
+  if(!sourceProject)return fail("Projet introuvable ou inaccessible.",404);
+  if(request.method==="POST"&&!documentId){
+    if(sourceProject.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+    if(!await globalProjectDocumentPermission(env,auth,projectId,"import"))return fail("Vous ne disposez pas du droit d’importation.",403,"permission_import_required");
+    const form=await request.formData(),file=form.get("file"),folderId=cleanText(form.get("folderId"),80)||null;
+    if(!(file instanceof File))return fail("Le document est obligatoire.",400,"document_required");
+    if(file.size===0||file.size>maxUploadBytes)return fail("Le fichier doit être compris entre 1 octet et 20 Mo.",413,"file_size");
+    const original=file.name.replace(/[\\/\0]/g,"_").slice(0,180),extension=(original.split(".").pop()||"").toLowerCase();
+    if(!allowedExtensions.has(extension))return fail("Ce format de fichier n’est pas autorisé.",415,"file_type");
+    if(folderId&&!await env.DB.prepare("SELECT id FROM global_project_folders WHERE id=? AND project_id=?").bind(folderId,projectId).first())return fail("Le dossier sélectionné n’existe pas dans ce projet.",404,"folder_not_found");
+    const newDocumentId=id("gdoc"),storageKey=`global-projects/${projectId}/documents/${newDocumentId}`;
+    await env.BUCKET.put(storageKey,await file.arrayBuffer(),{httpMetadata:{contentType:file.type||"application/octet-stream"},customMetadata:{originalName:original,documentId:newDocumentId}});
+    try{
+      await env.DB.prepare("INSERT INTO global_project_documents (id,project_id,folder_id,source_kind,source_project_id,uploaded_by,original_name,storage_key,mime_type,size_bytes) VALUES (?,?,?,'project',?,?,?,?,?,?)").bind(newDocumentId,projectId,folderId,projectId,auth.id,original,storageKey,file.type||"application/octet-stream",file.size).run();
+    }catch(error){await env.BUCKET.delete(storageKey);throw error}
+    return reply({id:newDocumentId,project_id:projectId,folder_id:folderId,original_name:original,download_url:`/api/v1/global-project-documents/${newDocumentId}/download`},201);
+  }
+  if(!documentId)return fail("Document introuvable.",404);
+  const document=await env.DB.prepare("SELECT id,project_id,folder_id,storage_key FROM global_project_documents WHERE id=? AND project_id=?").bind(documentId,projectId).first<{id:string;project_id:string;folder_id:string|null;storage_key:string}>();
+  if(!document)return fail("Document introuvable.",404);
+  if(action==="move"&&request.method==="PATCH"){
+    const input=await body(request),targetProjectId=cleanText(input?.targetProjectId,80),targetFolderId=cleanText(input?.targetFolderId,80)||null;
+    if(!targetProjectId)return fail("Le projet de destination est obligatoire.",400,"invalid_destination");
+    const targetProject=await globalProjectContributor(env,auth,targetProjectId);
+    if(!targetProject)return fail("Projet de destination introuvable ou inaccessible.",404);
+    if(sourceProject.status==="archived"||targetProject.status==="archived")return fail("Un projet archivé ne peut pas participer à un déplacement.",409,"project_archived");
+    if(!await globalProjectDocumentPermission(env,auth,projectId,"move")||!await globalProjectDocumentPermission(env,auth,targetProjectId,"move"))return fail("Le déplacement exige le droit correspondant dans les deux projets.",403,"permission_move_required");
+    if(targetFolderId&&!await env.DB.prepare("SELECT id FROM global_project_folders WHERE id=? AND project_id=?").bind(targetFolderId,targetProjectId).first())return fail("Le dossier de destination n’existe pas dans le projet choisi.",404,"folder_not_found");
+    await env.DB.prepare("UPDATE global_project_documents SET project_id=?,folder_id=? WHERE id=? AND project_id=?").bind(targetProjectId,targetFolderId,documentId,projectId).run();
+    return reply({id:documentId,project_id:targetProjectId,folder_id:targetFolderId});
+  }
+  if(request.method==="DELETE"&&!action){
+    if(sourceProject.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+    if(!await globalProjectDocumentPermission(env,auth,projectId,"delete"))return fail("Vous ne disposez pas du droit de suppression sur ce projet.",403,"permission_delete_required");
+    await env.BUCKET.delete(document.storage_key);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM global_project_documents WHERE id=? AND project_id=?").bind(documentId,projectId),
+      env.DB.prepare("DELETE FROM global_project_task_documents WHERE id=?").bind(documentId),
+      env.DB.prepare("DELETE FROM global_project_session_documents WHERE id=?").bind(documentId),
+    ]);
+    return reply({id:documentId,deleted:true});
+  }
+  return fail("Méthode non autorisée.",405);
+}
+
 async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectId?:string,action?:string,taskId?:string,taskAction?:string){
+  if(projectId&&action==="folders")return handleGlobalProjectFolders(request,env,auth,projectId,taskId);
+  if(projectId&&action==="documents")return handleGlobalProjectDocuments(request,env,auth,projectId,taskId,taskAction);
   if(projectId&&action==="specification"){
     const project=await globalProjectContributor(env,auth,projectId);
     if(!project)return fail("Projet introuvable ou inaccessible.",404);
@@ -907,12 +1036,12 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
       const key=`global-projects/${projectId}/sessions/${taskId}/${documentId}`;
       await env.BUCKET.put(key,await file.arrayBuffer(),{httpMetadata:{contentType:file.type||"application/octet-stream"},customMetadata:{originalName:original,documentId}});
       try{
-        await env.DB.prepare("INSERT INTO global_project_session_documents (id,project_id,session_id,uploaded_by,original_name,storage_key,mime_type,size_bytes) VALUES (?,?,?,?,?,?,?,?)").bind(documentId,projectId,taskId,auth.id,original,key,file.type||"application/octet-stream",file.size).run();
+        await env.DB.prepare("INSERT INTO global_project_documents (id,project_id,source_kind,source_id,source_project_id,uploaded_by,original_name,storage_key,mime_type,size_bytes) VALUES (?,?,'session',?,?,?,?,?,?,?)").bind(documentId,projectId,taskId,projectId,auth.id,original,key,file.type||"application/octet-stream",file.size).run();
       }catch(error){
         await env.BUCKET.delete(key);
         throw error;
       }
-      return reply({id:documentId,original_name:original,download_url:`/api/v1/global-project-session-documents/${documentId}/download`},201);
+      return reply({id:documentId,original_name:original,download_url:`/api/v1/global-project-documents/${documentId}/download`},201);
     }
     if(taskId&&!taskAction&&request.method==="PATCH"){
       if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
@@ -973,16 +1102,36 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
     if(!await globalProjectDocumentPermission(env,auth,projectId,"move"))return fail("Vous ne disposez pas du droit de déplacement sur ce projet.",403,"permission_move_required");
     const input=await body(request);
-    const subject=cleanText(input?.subject,120);
-    if(!subject)return fail("Le sujet de destination est obligatoire.",400,"invalid_subject");
-    const task=await env.DB.prepare("SELECT id,subject FROM global_project_tasks WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;subject:string}>();
+    const targetProjectId=cleanText(input?.targetProjectId,80)||projectId;
+    const task=await env.DB.prepare("SELECT id,subject,assignee_user_id FROM global_project_tasks WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;subject:string;assignee_user_id:string|null}>();
     if(!task)return fail("Tâche introuvable.",404);
-    const target=await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE project_id=? AND name=? COLLATE NOCASE").bind(projectId,subject).first<{id:string;name:string}>();
+    const targetProject=await globalProjectContributor(env,auth,targetProjectId);
+    if(!targetProject)return fail("Projet de destination introuvable ou inaccessible.",404);
+    if(targetProject.status==="archived")return fail("Le projet de destination est archivé.",409,"project_archived");
+    if(!await globalProjectDocumentPermission(env,auth,targetProjectId,"move"))return fail("Vous ne disposez pas du droit de déplacement dans le projet de destination.",403,"permission_move_required");
+    if(task.assignee_user_id&&targetProjectId!==projectId){
+      const assignee=await env.DB.prepare("SELECT status FROM global_project_participants WHERE project_id=? AND user_id=?").bind(targetProjectId,task.assignee_user_id).first<{status:string}>();
+      if(assignee?.status!=="accepted")return fail("Le responsable de la tâche doit avoir accepté le projet de destination.",409,"assignee_not_in_destination");
+    }
+    const requestedSubjectId=cleanText(input?.targetSubjectId,80);
+    const requestedSubjectName=cleanText(input?.subject,120);
+    const target=requestedSubjectId
+      ? await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(requestedSubjectId,targetProjectId).first<{id:string;name:string}>()
+      : requestedSubjectName
+        ? await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE project_id=? AND name=? COLLATE NOCASE").bind(targetProjectId,requestedSubjectName).first<{id:string;name:string}>()
+        : null;
     if(!target)return fail("Le sujet de destination n’existe pas dans ce projet.",404,"subject_not_found");
-    if(task.subject===target.name)return reply({id:taskId,subject:target.name});
-    await env.DB.prepare("UPDATE global_project_tasks SET subject=?,updated_at=? WHERE id=? AND project_id=?").bind(target.name,now(),taskId,projectId).run();
-    await recordGlobalTaskEvent(env,auth,projectId,taskId,"moved",`Tâche déplacée de « ${task.subject||"Général"} » vers « ${target.name} ».`,{from:task.subject,to:target.name});
-    return reply({id:taskId,subject:target.name});
+    if(projectId===targetProjectId&&task.subject===target.name)return reply({id:taskId,project_id:targetProjectId,subject:target.name});
+    const movedAt=now();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE global_project_tasks SET project_id=?,subject=?,updated_at=? WHERE id=? AND project_id=?").bind(targetProjectId,target.name,movedAt,taskId,projectId),
+      env.DB.prepare("UPDATE global_project_task_events SET project_id=? WHERE task_id=? AND project_id=?").bind(targetProjectId,taskId,projectId),
+      env.DB.prepare("UPDATE global_project_task_documents SET project_id=? WHERE task_id=? AND project_id=?").bind(targetProjectId,taskId,projectId),
+      env.DB.prepare("UPDATE global_project_documents SET project_id=?,folder_id=NULL WHERE source_kind='task' AND source_id=? AND project_id=?").bind(targetProjectId,taskId,projectId),
+      env.DB.prepare("UPDATE global_project_time_entries SET project_id=? WHERE task_id=? AND project_id=?").bind(targetProjectId,taskId,projectId),
+      env.DB.prepare("INSERT INTO global_project_task_events (id,project_id,task_id,actor_user_id,event_type,summary,metadata_json,created_at) VALUES (?,?,?,?,'moved',?,?,?)").bind(id("gtevt"),targetProjectId,taskId,auth.id,`Tâche déplacée vers « ${targetProject.title} · ${target.name} ».`,JSON.stringify({fromProjectId:projectId,toProjectId:targetProjectId,fromSubject:task.subject,toSubject:target.name}),movedAt),
+    ]);
+    return reply({id:taskId,project_id:targetProjectId,subject:target.name});
   }
   if(request.method==="DELETE"&&projectId&&action==="tasks"&&taskId){
     const project=await globalProjectContributor(env,auth,projectId);
@@ -990,6 +1139,9 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     if(!await globalProjectPermission(env,auth,projectId,"delete"))return fail("Vous ne disposez pas du droit de suppression sur ce projet.",403,"permission_delete_required");
     const task=await env.DB.prepare("SELECT id FROM global_project_tasks WHERE id=? AND project_id=?").bind(taskId,projectId).first();
     if(!task)return fail("Tâche introuvable.",404);
+    const docs=(await env.DB.prepare("SELECT storage_key FROM global_project_documents WHERE source_kind='task' AND source_id=? AND project_id=?").bind(taskId,projectId).all<{storage_key:string}>()).results;
+    if(docs.length)await env.BUCKET.delete(docs.map(document=>document.storage_key));
+    await env.DB.prepare("DELETE FROM global_project_documents WHERE source_kind='task' AND source_id=? AND project_id=?").bind(taskId,projectId).run();
     await env.DB.prepare("DELETE FROM global_project_tasks WHERE id=? AND project_id=?").bind(taskId,projectId).run();
     return reply({id:taskId,deleted:true});
   }
@@ -1011,6 +1163,52 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     return reply({projectId,userId:taskId,canImport,canExport,canMove,canDelete});
   }
   if(request.method==="POST"&&projectId&&action==="notes"&&!taskId)return createGlobalProjectNote(request,env,auth,projectId);
+  if(request.method==="PATCH"&&projectId&&action==="task-subjects"&&taskId&&taskAction==="move"){
+    const sourceProject=await globalProjectContributor(env,auth,projectId);
+    if(!sourceProject)return fail("Projet source introuvable ou inaccessible.",404);
+    if(sourceProject.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+    const input=await body(request),targetProjectId=cleanText(input?.targetProjectId,80);
+    if(!targetProjectId)return fail("Le projet de destination est obligatoire.",400,"invalid_destination");
+    if(targetProjectId===projectId)return fail("Choisissez un autre projet pour déplacer ce sujet.",400,"invalid_destination");
+    const targetProject=await globalProjectContributor(env,auth,targetProjectId);
+    if(!targetProject)return fail("Projet de destination introuvable ou inaccessible.",404);
+    if(targetProject.status==="archived")return fail("Le projet de destination est archivé.",409,"project_archived");
+    if(!await globalProjectDocumentPermission(env,auth,projectId,"move")||!await globalProjectDocumentPermission(env,auth,targetProjectId,"move"))return fail("Le déplacement exige le droit correspondant dans les deux projets.",403,"permission_move_required");
+    const subject=await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;name:string}>();
+    if(!subject)return fail("Sujet introuvable.",404);
+    const tasks=(await env.DB.prepare("SELECT id,assignee_user_id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?)").bind(projectId,subject.name).all<{id:string;assignee_user_id:string|null}>()).results;
+    for(const task of tasks){
+      if(!task.assignee_user_id)continue;
+      const assignee=await env.DB.prepare("SELECT status FROM global_project_participants WHERE project_id=? AND user_id=?").bind(targetProjectId,task.assignee_user_id).first<{status:string}>();
+      if(assignee?.status!=="accepted")return fail("Tous les responsables des tâches du sujet doivent avoir accepté le projet de destination.",409,"assignee_not_in_destination");
+    }
+    const existing=await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE project_id=? AND lower(name)=lower(?)").bind(targetProjectId,subject.name).first<{id:string;name:string}>();
+    const targetName=existing?.name||subject.name,movedAt=now();
+    const statements=[
+      env.DB.prepare("UPDATE global_project_task_events SET project_id=? WHERE project_id=? AND task_id IN (SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?))").bind(targetProjectId,projectId,projectId,subject.name),
+      env.DB.prepare("UPDATE global_project_task_documents SET project_id=? WHERE project_id=? AND task_id IN (SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?))").bind(targetProjectId,projectId,projectId,subject.name),
+      env.DB.prepare("UPDATE global_project_documents SET project_id=?,folder_id=NULL WHERE project_id=? AND source_kind='task' AND source_id IN (SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?))").bind(targetProjectId,projectId,projectId,subject.name),
+      env.DB.prepare("UPDATE global_project_time_entries SET project_id=? WHERE project_id=? AND task_id IN (SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?))").bind(targetProjectId,projectId,projectId,subject.name),
+      env.DB.prepare("UPDATE global_project_tasks SET project_id=?,subject=?,updated_at=? WHERE project_id=? AND lower(subject)=lower(?)").bind(targetProjectId,targetName,movedAt,projectId,subject.name),
+    ];
+    if(existing)statements.push(env.DB.prepare("DELETE FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(taskId,projectId));
+    else statements.push(env.DB.prepare("UPDATE global_project_task_subjects SET project_id=? WHERE id=? AND project_id=?").bind(targetProjectId,taskId,projectId));
+    for(const task of tasks)statements.push(env.DB.prepare("INSERT INTO global_project_task_events (id,project_id,task_id,actor_user_id,event_type,summary,metadata_json,created_at) VALUES (?,?,?,?,'moved',?,?,?)").bind(id("gtevt"),targetProjectId,task.id,auth.id,`Sujet « ${subject.name} » déplacé vers « ${targetProject.title} ».`,JSON.stringify({fromProjectId:projectId,toProjectId:targetProjectId}),movedAt));
+    await env.DB.batch(statements);
+    return reply({id:taskId,project_id:targetProjectId,name:targetName,movedTasks:tasks.length});
+  }
+  if(request.method==="DELETE"&&projectId&&action==="task-subjects"&&taskId&&!taskAction){
+    const project=await globalProjectContributor(env,auth,projectId);
+    if(!project)return fail("Projet introuvable ou inaccessible.",404);
+    if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+    if(!await globalProjectPermission(env,auth,projectId,"delete"))return fail("Vous ne disposez pas du droit de suppression sur ce projet.",403,"permission_delete_required");
+    const subject=await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;name:string}>();
+    if(!subject)return fail("Sujet introuvable.",404);
+    const task=await env.DB.prepare("SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?) LIMIT 1").bind(projectId,subject.name).first();
+    if(task)return fail("Un sujet ne peut être supprimé que lorsqu’il ne contient plus de tâches.",409,"subject_not_empty");
+    await env.DB.prepare("DELETE FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(taskId,projectId).run();
+    return reply({id:taskId,deleted:true});
+  }
   if(request.method==="POST"&&projectId&&action==="task-subjects"){
     const project=await globalProjectContributor(env,auth,projectId);
     if(!project)return fail("Projet introuvable ou inaccessible.",404);
@@ -1127,14 +1325,14 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     await env.BUCKET.put(key,await file.arrayBuffer(),{httpMetadata:{contentType:file.type||"application/octet-stream"},customMetadata:{originalName:original,documentId}});
     try{
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO global_project_task_documents (id,project_id,task_id,uploaded_by,original_name,storage_key,mime_type,size_bytes) VALUES (?,?,?,?,?,?,?,?)").bind(documentId,projectId,taskId,auth.id,original,key,file.type||"application/octet-stream",file.size),
+        env.DB.prepare("INSERT INTO global_project_documents (id,project_id,source_kind,source_id,source_project_id,uploaded_by,original_name,storage_key,mime_type,size_bytes) VALUES (?,?,'task',?,?,?,?,?,?,?)").bind(documentId,projectId,taskId,projectId,auth.id,original,key,file.type||"application/octet-stream",file.size),
         env.DB.prepare("INSERT INTO global_project_task_events (id,project_id,task_id,actor_user_id,event_type,summary,metadata_json) VALUES (?,?,?,?,'document',?,?)").bind(id("gtevt"),projectId,taskId,auth.id,`Document ajouté : ${original}`,JSON.stringify({documentId})),
       ]);
     }catch(error){
       await env.BUCKET.delete(key);
       throw error;
     }
-    return reply({id:documentId,original_name:original,download_url:`/api/v1/global-project-task-documents/${documentId}/download`},201);
+    return reply({id:documentId,original_name:original,download_url:`/api/v1/global-project-documents/${documentId}/download`},201);
   }
   if(request.method==="PATCH"&&projectId&&action==="tasks"&&taskId){
     const project=await globalProjectContributor(env,auth,projectId);
@@ -1337,6 +1535,7 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="global-notes"&&parts[1])return updateGlobalProjectNote(request,env,auth,parts[1]);
     if(parts[0]==="global-notes")return createGlobalProjectNote(request,env,auth);
     if(parts[0]==="global-projects")return handleGlobalProjects(request,env,auth,parts[1],parts[2],parts[3],parts[4]);
+    if(parts[0]==="global-project-documents")return handleGlobalTaskDocument(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="global-project-task-documents")return handleGlobalTaskDocument(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="global-project-session-documents")return handleGlobalSessionDocument(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="missions"&&parts[1]&&parts[2]==="applications")return handleApplication(request,env,auth,parts[1]);

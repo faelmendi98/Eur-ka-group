@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, react-hooks/set-state-in-effect */
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const navByRole: Record<string, string[][]> = {
   "Admin Eurêka": [
@@ -79,7 +79,9 @@ type ProjectMilestone={id:string;projectId:string;title:string;dueAt?:string;sta
 type GlobalProjectParticipant={userId:string;name:string;email?:string;role:string;status:"pending"|"accepted";invitedAt?:string;acceptedAt?:string};
 type GlobalProjectMilestone={id:string;title:string;dueAt?:string};
 type GlobalProjectTaskPriority="low"|"normal"|"high"|"urgent";
-type GlobalProjectTaskDocument={id:string;originalName:string;mimeType:string;sizeBytes:number;uploadedBy?:string;createdAt:string;downloadUrl:string};
+type GlobalProjectTaskDocument={id:string;originalName:string;mimeType:string;sizeBytes:number;uploadedBy?:string;createdAt:string;downloadUrl:string;folderId?:string};
+type GlobalProjectDocument=GlobalProjectTaskDocument&{projectId:string;folderId?:string;sourceKind:"project"|"task"|"session";sourceId?:string};
+type GlobalProjectFolder={id:string;projectId:string;parentId?:string;name:string;createdAt?:string};
 type GlobalProjectTaskEvent={id:string;eventType:string;summary:string;actorName:string;createdAt:string};
 type GlobalProjectSubject={id:string;name:string};
 type GlobalProjectNote={id:string;projectId?:string;projectTitle?:string;title:string;subject:string;description:string;authorUserId:string;authorName:string;createdAt:string;status:"todo"|"in_progress"|"treated"};
@@ -92,7 +94,9 @@ type GlobalProjectPermission={userId:string;canImport:boolean;canExport:boolean;
 type GlobalProjectActionResult={ok:boolean;error?:string};
 type GlobalProjectSpecification={content:Record<string,string>;locked:boolean;lockedBy?:string;updatedAt?:string};
 type GlobalTypography={title:number;subtitle:number;body:number;secondary:number;button:number;tab:number;input:number;table:number;card:number};
-type GlobalProject={id:string;title:string;summary:string;status:"pending"|"active"|"archived";createdBy:string;creatorName:string;createdAt:string;myStatus:"pending"|"accepted"|null;participants:GlobalProjectParticipant[];permissions?:GlobalProjectPermission[];overviewPreference?:string[];milestones:GlobalProjectMilestone[];taskSubjects:GlobalProjectSubject[];notes?:GlobalProjectNote[];tasks:GlobalProjectTask[];sessions?:GlobalProjectSession[];timeEntries?:GlobalProjectTimeEntry[];isExample?:boolean;specification?:GlobalProjectSpecification|null};
+type GlobalProject={id:string;title:string;summary:string;status:"pending"|"active"|"archived";createdBy:string;creatorName:string;createdAt:string;myStatus:"pending"|"accepted"|null;participants:GlobalProjectParticipant[];permissions?:GlobalProjectPermission[];overviewPreference?:string[];milestones:GlobalProjectMilestone[];taskSubjects:GlobalProjectSubject[];folders?:GlobalProjectFolder[];documents?:GlobalProjectDocument[];notes?:GlobalProjectNote[];tasks:GlobalProjectTask[];sessions?:GlobalProjectSession[];timeEntries?:GlobalProjectTimeEntry[];isExample?:boolean;specification?:GlobalProjectSpecification|null};
+type GlobalMoveRequest={kind:"task"|"subject"|"note"|"document";id:string;sourceProjectId?:string;label:string;allowPersonal?:boolean};
+type GlobalMoveDestination={projectId:string;subjectId?:string;folderId?:string};
 
 const localDemoTradeId = "local-demo-trade";
 const localDemoProjectId = "SIM-PROJET-001";
@@ -157,8 +161,18 @@ type MvpSharedProps = {
   onClaimGlobalTask:(projectId:string,taskId:string)=>Promise<boolean>;
   onUpdateGlobalTask:(projectId:string,taskId:string,update:{status?:GlobalProjectTask["status"];priority?:GlobalProjectTaskPriority})=>Promise<boolean>;
   onDeleteGlobalTask:(projectId:string,taskId:string)=>Promise<boolean>;
-  onMoveGlobalTask:(projectId:string,taskId:string,subject:string)=>Promise<boolean>;
+  onMoveGlobalTask:(projectId:string,taskId:string,targetProjectId:string,targetSubjectId:string)=>Promise<boolean>;
+  onMoveGlobalTaskSubject:(projectId:string,subjectId:string,targetProjectId:string)=>Promise<boolean>;
+  onDeleteGlobalTaskSubject:(projectId:string,subjectId:string)=>Promise<boolean>;
   onUpdateGlobalNote:(projectId:string|undefined,noteId:string,status:"todo"|"in_progress"|"treated")=>Promise<boolean>;
+  onMoveGlobalNote:(projectId:string|undefined,noteId:string,targetProjectId:string|undefined)=>Promise<boolean>;
+  onDeleteGlobalNote:(projectId:string|undefined,noteId:string)=>Promise<boolean>;
+  onCreateGlobalFolder:(projectId:string,parentId:string|undefined,name:string)=>Promise<boolean>;
+  onRenameGlobalFolder:(projectId:string,folderId:string,name:string)=>Promise<boolean>;
+  onDeleteGlobalFolder:(projectId:string,folderId:string)=>Promise<boolean>;
+  onUploadGlobalDocument:(projectId:string,folderId:string|undefined,file:File)=>Promise<boolean>;
+  onMoveGlobalDocument:(projectId:string,documentId:string,targetProjectId:string,targetFolderId:string|undefined)=>Promise<boolean>;
+  onDeleteGlobalDocument:(projectId:string,documentId:string)=>Promise<boolean>;
   onUpdateGlobalPermissions:(projectId:string,userId:string,canImport:boolean,canExport:boolean,canMove:boolean,canDelete:boolean,canModify:boolean)=>Promise<boolean>;
   onCreateGlobalSession:(projectId:string,values:{title:string;objective:string;scheduledAt:string;sessionType:"session"|"milestone";participantIds:string[]})=>Promise<GlobalProjectActionResult>;
   onUpdateGlobalSession:(projectId:string,sessionId:string,status:"planned"|"held"|"cancelled")=>Promise<boolean>;
@@ -1761,7 +1775,7 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
     try{if(await shared.onCreateGlobalProject(title.trim(),summary.trim(),participantIds)){setCreateOpen(false);setTitle("");setSummary("");setParticipantIds([])}}
     finally{setSaving(false)}
   };
-  const tabs=["Vue d’ensemble","Cahier des charges","Tâches","Bloc Note","Documents","Suivi"];
+  const tabs=["Vue d’ensemble","Cahier des charges","Tâches","Documents","Boîte à outils","Suivi"];
   if(detailProject?.isExample)tabs.push("Apparence du site");
   const openExample=async()=>{
     setCreatingExample(true);
@@ -1778,6 +1792,7 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
     {detailProject&&<GlobalProjectDetailModal
       key={detailProject.id}
       project={detailProject}
+      allProjects={shared.globalProjects}
       currentUserId={shared.currentUser.id}
       isGlobalAdmin={isGlobalAdmin}
       tabs={tabs}
@@ -1801,6 +1816,16 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
       globalTypography={shared.globalTypography}
       onUpdateTypography={shared.onUpdateGlobalTypography}
       onUpdateNote={shared.onUpdateGlobalNote}
+      onMoveNote={shared.onMoveGlobalNote}
+      onDeleteNote={shared.onDeleteGlobalNote}
+      onMoveTaskSubject={shared.onMoveGlobalTaskSubject}
+      onDeleteTaskSubject={shared.onDeleteGlobalTaskSubject}
+      onCreateFolder={shared.onCreateGlobalFolder}
+      onRenameFolder={shared.onRenameGlobalFolder}
+      onDeleteFolder={shared.onDeleteGlobalFolder}
+      onUploadDocument={shared.onUploadGlobalDocument}
+      onMoveDocument={shared.onMoveGlobalDocument}
+      onDeleteDocument={shared.onDeleteGlobalDocument}
       onCreateSession={shared.onCreateGlobalSession}
       onUpdateSession={shared.onUpdateGlobalSession}
       onSaveSessionReport={shared.onSaveGlobalSessionReport}
@@ -1810,6 +1835,66 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
       onUploadTaskDocument={shared.onUploadGlobalTaskDocument}
     />}
   </section>;
+}
+
+function GlobalItemMenu({label,canMove,canDelete,onMove,onDelete}:{label:string;canMove:boolean;canDelete:boolean;onMove:()=>void;onDelete:()=>void}){
+  if(!canMove&&!canDelete)return null;
+  return <details className="global-item-actions" onClick={event=>event.stopPropagation()}>
+    <summary aria-label={`Actions pour ${label}`} title="Actions">⋮</summary>
+    <div role="menu">
+      {canMove&&<button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");onMove()}}>Déplacer vers</button>}
+      {canDelete&&<button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");if(window.confirm(`Supprimer « ${label} » ?`))onDelete()}}>Supprimer</button>}
+    </div>
+  </details>;
+}
+
+function GlobalMoveBrowser({request,projects,currentUserId,isGlobalAdmin,onMove,onClose}:{request:GlobalMoveRequest;projects:GlobalProject[];currentUserId:string;isGlobalAdmin:boolean;onMove:(request:GlobalMoveRequest,destination:GlobalMoveDestination)=>Promise<boolean>;onClose:()=>void}){
+  const [projectId,setProjectId]=useState<string|null>(null);
+  const [folderId,setFolderId]=useState<string|null>(null);
+  const [contextTarget,setContextTarget]=useState<GlobalMoveDestination|null>(null);
+  const [moving,setMoving]=useState(false);
+  const [feedback,setFeedback]=useState("");
+  const destinations=projects.filter(project=>project.status!=="archived"&&project.myStatus==="accepted"&&(isGlobalAdmin||project.createdBy===currentUserId||project.permissions?.some(permission=>permission.userId===currentUserId&&permission.canMove)));
+  const project=destinations.find(item=>item.id===projectId)||null;
+  const folders=project?.folders||[];
+  const folderTrail:GlobalProjectFolder[]=[];
+  let cursor=folders.find(folder=>folder.id===folderId);
+  while(cursor){folderTrail.unshift(cursor);cursor=folders.find(folder=>folder.id===cursor?.parentId)}
+  const currentFolders=folders.filter(folder=>(folder.parentId||null)===folderId);
+  const currentDocuments=(project?.documents||[]).filter(document=>(document.folderId||null)===folderId);
+  const setTarget=(destination:GlobalMoveDestination)=>setContextTarget(destination);
+  const moveHere=async(destination:GlobalMoveDestination)=>{
+    setMoving(true);setFeedback("");
+    try{if(await onMove(request,destination))onClose();else setFeedback("Le déplacement n’a pas pu être effectué.");}
+    catch(error){setFeedback(error instanceof Error?error.message:"Le déplacement n’a pas pu être effectué.")}
+    finally{setMoving(false)}
+  };
+  const chooseProject=(targetProject:GlobalProject)=>{
+    setProjectId(targetProject.id);setFolderId(null);setContextTarget(null);setFeedback("");
+    if(request.kind==="note"||request.kind==="subject")setTarget({projectId:targetProject.id});
+  };
+  return <div className="global-project-submodal-backdrop" onMouseDown={onClose}>
+    <section className="global-project-submodal global-move-explorer" role="dialog" aria-modal="true" aria-labelledby="global-move-title" onMouseDown={event=>event.stopPropagation()}>
+      <header><div><span>ORGANISATION DES PROJETS</span><h3 id="global-move-title">Déplacer « {request.label} »</h3></div><button type="button" aria-label="Fermer" onClick={onClose}>×</button></header>
+      <nav className="global-move-breadcrumb" aria-label="Destination">
+        <button type="button" onClick={()=>{setProjectId(null);setFolderId(null);setContextTarget(null)}}>Tous les projets</button>
+        {project&&<><span>›</span><button type="button" onClick={()=>{setFolderId(null);setContextTarget({projectId:project.id})}}>{project.title}</button></>}
+        {project&&folderTrail.map(folder=><Fragment key={folder.id}><span>›</span><button type="button" onClick={()=>{setFolderId(folder.id);setContextTarget({projectId:project.id,folderId:folder.id})}}>{folder.name}</button></Fragment>)}
+      </nav>
+      {!project?<div className="global-move-target-list">{request.kind==="note"&&request.allowPersonal&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:""})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:""})}><span>DESTINATION</span><strong>Mon bloc note</strong><small>Notes personnelles</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:""})}>Déplacer ici</button></article>}{destinations.length?destinations.map(targetProject=><article key={targetProject.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:targetProject.id})}}><button type="button" className="global-move-target-open" onClick={()=>chooseProject(targetProject)}><span>PROJET</span><strong>{targetProject.title}</strong><small>{targetProject.summary}</small></button>{(request.kind==="subject"||request.kind==="note")&&<button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:targetProject.id})}>Déplacer ici</button>}</article>):<p>Aucun projet accessible avec le droit de déplacement.</p>}</div>:
+        <div className="global-move-target-list">
+          {(request.kind==="subject"||request.kind==="note")&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id})}><span>DESTINATION</span><strong>{request.kind==="subject"?"Racine du projet":"Bloc Note du projet"}</strong><small>{project.title}</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id})}>Déplacer ici</button></article>}
+          {request.kind==="note"&&request.allowPersonal&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:""})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:""})}><span>DESTINATION</span><strong>Mon bloc note</strong><small>Notes personnelles</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:""})}>Déplacer ici</button></article>}
+          {request.kind==="task"&&project.taskSubjects.map(subject=><article key={subject.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,subjectId:subject.id})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id,subjectId:subject.id})}><span>SUJET</span><strong>{subject.name}</strong><small>{project.tasks.filter(task=>task.subject.toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr")).length} tâche(s)</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,subjectId:subject.id})}>Déplacer ici</button></article>)}
+          {request.kind==="document"&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,folderId:folderId||undefined})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id,folderId:folderId||undefined})}><span>DESTINATION</span><strong>{folderId?folderTrail[folderTrail.length-1]?.name:"Racine du projet"}</strong><small>{project.title}</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,folderId:folderId||undefined})}>Déplacer ici</button></article>}
+          {request.kind==="document"&&currentFolders.map(folder=><article key={folder.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,folderId:folder.id})}}><button type="button" className="global-move-target-open" onClick={()=>{setFolderId(folder.id);setContextTarget({projectId:project.id,folderId:folder.id})}}><span>DOSSIER</span><strong>{folder.name}</strong><small>{folders.filter(child=>child.parentId===folder.id).length} sous-dossier(s) · {(project.documents||[]).filter(document=>document.folderId===folder.id).length} document(s)</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,folderId:folder.id})}>Déplacer ici</button></article>)}
+          {request.kind==="document"&&currentDocuments.length>0&&<p className="global-move-current-files">{currentDocuments.length} document(s) présent(s) à cet emplacement.</p>}
+        </div>}
+      {contextTarget&&<div className="global-move-context" role="menu"><span>Destination sélectionnée</span><button type="button" disabled={moving} onClick={()=>void moveHere(contextTarget)}>{moving?"Déplacement…":"Déplacer ici"}</button></div>}
+      {feedback&&<p className="global-move-feedback" role="alert">{feedback}</p>}
+      <footer><small>Clic droit sur une destination pour la sélectionner, puis « Déplacer ici ».</small><button type="button" onClick={onClose}>Annuler</button></footer>
+    </section>
+  </div>;
 }
 
 function GlobalNoteCard({note,projectLabel}:{note:GlobalProjectNote;projectLabel?:string}){
@@ -1911,10 +1996,440 @@ function GlobalProjectTimeTracking({project,canTrack,isDemo,onCreate,now}:{proje
   </section>;
 }
 
+function GlobalProjectDocumentsExplorer({project,canImport,canExport,canMove,canDelete,canModify,onCreateFolder,onRenameFolder,onDeleteFolder,onUploadDocument,onRequestMove,onDeleteDocument}:{project:GlobalProject;canImport:boolean;canExport:boolean;canMove:boolean;canDelete:boolean;canModify:boolean;onCreateFolder:MvpSharedProps["onCreateGlobalFolder"];onRenameFolder:MvpSharedProps["onRenameGlobalFolder"];onDeleteFolder:MvpSharedProps["onDeleteGlobalFolder"];onUploadDocument:MvpSharedProps["onUploadGlobalDocument"];onRequestMove:(request:GlobalMoveRequest)=>void;onDeleteDocument:MvpSharedProps["onDeleteGlobalDocument"]}){
+  const [folderId,setFolderId]=useState<string|null>(null);
+  const [folderDialog,setFolderDialog]=useState<{id?:string;name:string}|null>(null);
+  const [saving,setSaving]=useState(false);
+  const [feedback,setFeedback]=useState("");
+  const fileInput=useRef<HTMLInputElement>(null);
+  const folders=project.folders||[];
+  const documents=project.documents||[];
+  const folderTrail:GlobalProjectFolder[]=[];
+  let cursor=folders.find(folder=>folder.id===folderId);
+  while(cursor){folderTrail.unshift(cursor);cursor=folders.find(folder=>folder.id===cursor?.parentId)}
+  const currentFolders=folders.filter(folder=>(folder.parentId||null)===folderId);
+  const currentDocuments=documents.filter(document=>(document.folderId||null)===folderId);
+  const contextFor=(document:GlobalProjectDocument)=>{
+    if(document.sourceKind==="task")return project.tasks.find(task=>task.id===document.sourceId)?.title||"Document de tâche";
+    if(document.sourceKind==="session")return (project.sessions||[]).find(session=>session.id===document.sourceId)?.title||"Document de séance";
+    return "Document du projet";
+  };
+  const saveFolder=async(event:React.FormEvent<HTMLFormElement>)=>{
+    event.preventDefault();
+    if(!folderDialog?.name.trim())return;
+    setSaving(true);setFeedback("");
+    try{
+      const saved=folderDialog.id
+        ? await onRenameFolder(project.id,folderDialog.id,folderDialog.name.trim())
+        : await onCreateFolder(project.id,folderId||undefined,folderDialog.name.trim());
+      if(saved)setFolderDialog(null);
+      else setFeedback("Le dossier n’a pas pu être enregistré.");
+    }catch(error){setFeedback(error instanceof Error?error.message:"Le dossier n’a pas pu être enregistré.")}
+    finally{setSaving(false)}
+  };
+  const uploadFile=async(event:React.ChangeEvent<HTMLInputElement>)=>{
+    const file=event.currentTarget.files?.[0];
+    event.currentTarget.value="";
+    if(!file)return;
+    setSaving(true);setFeedback("");
+    try{if(!await onUploadDocument(project.id,folderId||undefined,file))setFeedback("Le document n’a pas pu être importé.")}
+    catch(error){setFeedback(error instanceof Error?error.message:"Le document n’a pas pu être importé.")}
+    finally{setSaving(false)}
+  };
+  return <section className="global-project-document-explorer" aria-label="Explorateur de documents du projet">
+    <header className="global-project-document-toolbar">
+      <div><span>EXPLORATEUR DE FICHIERS</span><h3>Documents du projet</h3><p>Les documents des tâches et des séances sont aussi accessibles ici.</p></div>
+      <div className="global-project-document-tools">
+        {canImport&&<><button type="button" disabled={saving} onClick={()=>setFolderDialog({name:""})}>＋ Nouveau dossier</button><button type="button" disabled={saving} onClick={()=>fileInput.current?.click()}>↑ Importer un document</button><input ref={fileInput} type="file" hidden onChange={event=>void uploadFile(event)}/></>}
+      </div>
+    </header>
+    <nav className="global-project-document-breadcrumb" aria-label="Chemin du dossier">
+      <button type="button" className={!folderId?"active":""} onClick={()=>setFolderId(null)}>Documents</button>
+      {folderTrail.map(folder=><Fragment key={folder.id}><span>›</span><button type="button" className={folder.id===folderId?"active":""} onClick={()=>setFolderId(folder.id)}>{folder.name}</button></Fragment>)}
+    </nav>
+    <div className="global-project-document-list">
+      {currentFolders.map(folder=>{
+        const children=folders.some(child=>child.parentId===folder.id)||documents.some(document=>document.folderId===folder.id);
+        return <article className="global-project-folder-row" key={folder.id} onDoubleClick={()=>setFolderId(folder.id)}>
+          <button type="button" className="global-project-folder-open" onClick={()=>setFolderId(folder.id)}><span>▰</span><strong>{folder.name}</strong><small>{folders.filter(child=>child.parentId===folder.id).length} dossier(s) · {documents.filter(document=>document.folderId===folder.id).length} document(s)</small></button>
+          {canModify&&<details className="global-item-actions"><summary aria-label={`Actions pour le dossier ${folder.name}`}>⋮</summary><div role="menu"><button type="button" role="menuitem" onClick={()=>setFolderDialog({id:folder.id,name:folder.name})}>Renommer</button>{canDelete&&<button type="button" role="menuitem" onClick={()=>{if(window.confirm(`Supprimer le dossier « ${folder.name} » ?`)){if(children)setFeedback("Le dossier doit être vide avant sa suppression.");else void onDeleteFolder(project.id,folder.id)}}}>Supprimer</button>}</div></details>}
+        </article>;
+      })}
+      {currentDocuments.map(document=><article className="global-project-file-row" key={document.id}>
+        <span className="global-project-file-icon">{document.originalName.split(".").pop()?.toUpperCase()||"FILE"}</span>
+        <div><strong>{document.originalName}</strong><small>{contextFor(document)} · {document.uploadedBy||"Participant"} · {new Date(document.createdAt).toLocaleDateString("fr-CH")}</small></div>
+        {canExport?<a className="global-project-file-consult" href={`${document.downloadUrl}?inline=1`} target="_blank" rel="noreferrer">Consulter</a>:<span className="global-project-file-readonly">Lecture seule</span>}
+        {canExport&&<a className="global-project-file-download" href={document.downloadUrl} download={document.originalName}>Télécharger</a>}
+        <GlobalItemMenu label={document.originalName} canMove={canMove} canDelete={canDelete} onMove={()=>onRequestMove({kind:"document",id:document.id,sourceProjectId:project.id,label:document.originalName})} onDelete={()=>void onDeleteDocument(project.id,document.id)}/>
+      </article>)}
+      {!currentFolders.length&&!currentDocuments.length&&<div className="global-project-empty"><b>Ce dossier est vide</b><p>Importez un document ou créez un sous-dossier pour commencer.</p></div>}
+    </div>
+    {feedback&&<p className="global-project-file-feedback" role="alert">{feedback}</p>}
+    {folderDialog&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setFolderDialog(null)}><form className="global-project-submodal global-project-item-form" onSubmit={event=>void saveFolder(event)} onMouseDown={event=>event.stopPropagation()}><header><div><span>EXPLORATEUR DE FICHIERS</span><h3>{folderDialog.id?"Renommer le dossier":"Créer un dossier"}</h3></div><button type="button" aria-label="Fermer" onClick={()=>setFolderDialog(null)}>×</button></header><label>Nom du dossier<input autoFocus required maxLength={120} value={folderDialog.name} onChange={event=>setFolderDialog(current=>current?{...current,name:event.target.value}:current)}/></label><footer><button type="button" disabled={saving} onClick={()=>setFolderDialog(null)}>Annuler</button><button type="submit" className="primary" disabled={saving||!folderDialog.name.trim()}>{saving?"Enregistrement…":"Enregistrer"}</button></footer></form></div>}
+  </section>;
+}
+
+type GlobalProjectChecklistItem={id:string;label:string;done:boolean};
+type GlobalProjectChecklist={id:string;name:string;location:string;items:GlobalProjectChecklistItem[]};
+type GlobalProjectBoardBlock={id:string;type:"text"|"image";content:string;caption?:string;x:number;y:number;width:number};
+type GlobalProjectBoardPage={id:string;title:string;blocks:GlobalProjectBoardBlock[]};
+type GlobalProjectBoard={id:string;name:string;summary:string;pages:GlobalProjectBoardPage[]};
+
+function GlobalProjectBoard({projectId}:{projectId:string}) {
+  const storageKey=`eureka-project-boards:${projectId}`;
+  const workspaceRef=useRef<HTMLDivElement|null>(null);
+  const historyRef=useRef<GlobalProjectBoard[][]>([]);
+  const futureRef=useRef<GlobalProjectBoard[][]>([]);
+  const clipboardRef=useRef<GlobalProjectBoardBlock|null>(null);
+  const [boards,setBoards]=useState<GlobalProjectBoard[]>([]);
+  const [selectedBoardId,setSelectedBoardId]=useState<string|null>(null);
+  const [selectedPageId,setSelectedPageId]=useState<string|null>(null);
+  const [createOpen,setCreateOpen]=useState(false);
+  const [name,setName]=useState("");
+  const [summary,setSummary]=useState("");
+  const [hydrated,setHydrated]=useState(false);
+  const [isFullscreen,setIsFullscreen]=useState(false);
+  const [selectedBlockId,setSelectedBlockId]=useState<string|null>(null);
+  useEffect(()=>{
+    const syncFullscreen=()=>setIsFullscreen(document.fullscreenElement===workspaceRef.current);
+    document.addEventListener("fullscreenchange",syncFullscreen);
+    return ()=>document.removeEventListener("fullscreenchange",syncFullscreen);
+  },[]);
+  useEffect(()=>{
+    try{
+      const stored=window.localStorage.getItem(storageKey);
+      if(stored){
+        const parsed=JSON.parse(stored);
+        if(Array.isArray(parsed))setBoards(parsed.map((board:GlobalProjectBoard)=>({...board,pages:board.pages.map(page=>({...page,blocks:(page.blocks||[]).map((block,index)=>({...block,x:typeof block.x==="number"?block.x:80+(index%4)*70,y:typeof block.y==="number"?block.y:80+(index%5)*90,width:typeof block.width==="number"?block.width:block.type==="image"?280:260}))}))})));
+      }
+    }catch{}
+    setHydrated(true);
+  },[storageKey]);
+  useEffect(()=>{if(hydrated)window.localStorage.setItem(storageKey,JSON.stringify(boards))},[hydrated,boards,storageKey]);
+  const selectedBoard=boards.find(board=>board.id===selectedBoardId)||null;
+  const selectedPage=selectedBoard?.pages.find(page=>page.id===selectedPageId)||selectedBoard?.pages[0]||null;
+  const createBoard=()=>{
+    if(!name.trim())return;
+    const board:GlobalProjectBoard={id:`board-${Date.now()}`,name:name.trim(),summary:summary.trim(),pages:[{id:`page-${Date.now()}`,title:"Première page",blocks:[]}]};
+    setBoardsWithHistory(current=>[...current,board]);setSelectedBoardId(board.id);setSelectedPageId(board.pages[0].id);setName("");setSummary("");setCreateOpen(false);
+  };
+  const pushHistory=()=>{
+    historyRef.current=[...historyRef.current.slice(-49),structuredClone(boards)];
+    futureRef.current=[];
+  };
+  const setBoardsWithHistory=(update:(current:GlobalProjectBoard[])=>GlobalProjectBoard[])=>{
+    pushHistory();
+    setBoards(update);
+  };
+  const undo=()=>{
+    const previous=historyRef.current.pop();
+    if(!previous)return;
+    futureRef.current=[...futureRef.current,structuredClone(boards)];
+    setBoards(previous);
+  };
+  const redo=()=>{
+    const next=futureRef.current.pop();
+    if(!next)return;
+    historyRef.current=[...historyRef.current,structuredClone(boards)];
+    setBoards(next);
+  };
+  const updateBoard=(boardId:string,update:(board:GlobalProjectBoard)=>GlobalProjectBoard)=>setBoardsWithHistory(current=>current.map(board=>board.id===boardId?update(board):board));
+  const addPage=()=>{
+    if(!selectedBoard)return;
+    const page:GlobalProjectBoardPage={id:`page-${Date.now()}`,title:"Nouvelle page",blocks:[]};
+    updateBoard(selectedBoard.id,board=>({...board,pages:[...board.pages,page]}));setSelectedPageId(page.id);
+  };
+  const deleteBoard=(boardId:string)=>{
+    if(!window.confirm("Supprimer ce board ?"))return;
+    setBoardsWithHistory(current=>current.filter(board=>board.id!==boardId));if(selectedBoardId===boardId){setSelectedBoardId(null);setSelectedPageId(null)}
+  };
+  const deletePage=()=>{
+    if(!selectedBoard||!selectedPage||selectedBoard.pages.length===1)return;
+    if(!window.confirm(`Supprimer la page « ${selectedPage.title} » ?`))return;
+    const remaining=selectedBoard.pages.filter(page=>page.id!==selectedPage.id);
+    updateBoard(selectedBoard.id,board=>({...board,pages:remaining}));setSelectedPageId(remaining[0]?.id||null);
+  };
+  const addBlock=(type:"text"|"image",content="",x=80,y=80)=>{
+    if(!selectedBoard||!selectedPage)return;
+    const block:GlobalProjectBoardBlock={id:`block-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,type,content,x,y,width:type==="image"?280:260};
+    updateBoard(selectedBoard.id,board=>({...board,pages:board.pages.map(page=>page.id===selectedPage.id?{...page,blocks:[...page.blocks,block]}:page)}));
+    setSelectedBlockId(block.id);
+  };
+  const updateBlock=(blockId:string,changes:Partial<GlobalProjectBoardBlock>)=>{
+    if(!selectedBoard||!selectedPage)return;
+    updateBoard(selectedBoard.id,board=>({...board,pages:board.pages.map(page=>page.id===selectedPage.id?{...page,blocks:page.blocks.map(block=>block.id===blockId?{...block,...changes}:block)}:page)}));
+  };
+  const removeBlock=(blockId:string)=>{
+    if(!selectedBoard||!selectedPage)return;
+    updateBoard(selectedBoard.id,board=>({...board,pages:board.pages.map(page=>page.id===selectedPage.id?{...page,blocks:page.blocks.filter(block=>block.id!==blockId)}:page)}));
+    if(selectedBlockId===blockId)setSelectedBlockId(null);
+  };
+  const moveBlock=(blockId:string,direction:-1|1)=>{
+    if(!selectedBoard||!selectedPage)return;
+    updateBoard(selectedBoard.id,board=>({...board,pages:board.pages.map(page=>{
+      if(page.id!==selectedPage.id)return page;
+      const index=page.blocks.findIndex(block=>block.id===blockId);const target=index+direction;
+      if(index<0||target<0||target>=page.blocks.length)return page;
+      const blocks=[...page.blocks];[blocks[index],blocks[target]]=[blocks[target],blocks[index]];
+      return {...page,blocks};
+    })}));
+  };
+  const moveBlockTo=(blockId:string,targetId:string)=>{
+    if(!selectedBoard||!selectedPage||blockId===targetId)return;
+    updateBoard(selectedBoard.id,board=>({...board,pages:board.pages.map(page=>{
+      if(page.id!==selectedPage.id)return page;
+      const sourceIndex=page.blocks.findIndex(block=>block.id===blockId);
+      const targetIndex=page.blocks.findIndex(block=>block.id===targetId);
+      if(sourceIndex<0||targetIndex<0)return page;
+      const blocks=[...page.blocks];const [block]=blocks.splice(sourceIndex,1);blocks.splice(targetIndex,0,block);
+      return {...page,blocks};
+    })}));
+  };
+  const readImage=(file:File,x=80,y=80)=>{
+    if(!file.type.startsWith("image/"))return;
+    if(file.size>2_000_000){window.alert("Choisissez une image de moins de 2 Mo.");return}
+    const reader=new FileReader();
+    reader.onload=()=>addBlock("image",String(reader.result||""),x,y);
+    reader.readAsDataURL(file);
+  };
+  const toggleFullscreen=async()=>{
+    try{
+      if(document.fullscreenElement===workspaceRef.current)await document.exitFullscreen();
+      else await workspaceRef.current?.requestFullscreen();
+    }catch{}
+  };
+  useEffect(()=>{
+    const onKeyDown=(event:KeyboardEvent)=>{
+      if(!selectedBoard||!selectedPage)return;
+      const target=event.target as HTMLElement;
+      const editing=target instanceof HTMLInputElement||target instanceof HTMLTextAreaElement||target.isContentEditable;
+      const command=event.ctrlKey||event.metaKey;
+      if(event.key==="Escape"){
+        event.preventDefault();
+        setSelectedBlockId(null);
+        if(document.fullscreenElement===workspaceRef.current)void document.exitFullscreen();
+        return;
+      }
+      if(command&&event.key.toLowerCase()==="z"){
+        event.preventDefault();
+        if(event.shiftKey)redo();else undo();
+        return;
+      }
+      if(command&&event.key.toLowerCase()==="y"){
+        event.preventDefault();redo();return;
+      }
+      if(command&&event.key.toLowerCase()==="c"){
+        if(selectedBlockId){
+          const block=selectedPage.blocks.find(item=>item.id===selectedBlockId);
+          if(block){clipboardRef.current=structuredClone(block);event.preventDefault()}
+        }
+        return;
+      }
+      if(command&&event.key.toLowerCase()==="v"){
+        if(editing)return;
+        event.preventDefault();
+        const pasted=clipboardRef.current;
+        if(pasted){
+          const block={...structuredClone(pasted),id:`block-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,x:(pasted.x||80)+30,y:(pasted.y||80)+30};
+          setBoardsWithHistory(current=>current.map(board=>board.id===selectedBoard.id?{...board,pages:board.pages.map(page=>page.id===selectedPage.id?{...page,blocks:[...page.blocks,block]}:page)}:board));
+          setSelectedBlockId(block.id);
+        }else{
+          void navigator.clipboard?.readText().then(text=>{
+            if(text)addBlock("text",text,120,120);
+          }).catch(()=>{});
+        }
+        return;
+      }
+      if(event.key==="Delete"&&selectedBlockId&&!editing){
+        event.preventDefault();
+        removeBlock(selectedBlockId);
+        setSelectedBlockId(null);
+      }
+    };
+    window.addEventListener("keydown",onKeyDown);
+    return ()=>window.removeEventListener("keydown",onKeyDown);
+  },[boards,selectedBoard,selectedPage,selectedBlockId,isFullscreen]);
+  return <section className="global-project-board-tool">
+    <header><div><span>NOTES VISUELLES DU PROJET</span><h3>Board</h3></div>{!selectedBoard&&<button type="button" className="primary" onClick={()=>setCreateOpen(true)}>＋ Nouveau board</button>}{selectedBoard&&<button type="button" onClick={()=>setSelectedBoardId(null)}>Tous les boards</button>}</header>
+    {!selectedBoard&&<>
+      {boards.length?<div className="global-project-board-card-grid">{boards.map(board=><article className="global-project-board-card" key={board.id}>
+        <button type="button" onClick={()=>{setSelectedBoardId(board.id);setSelectedPageId(board.pages[0]?.id||null)}}><i>▦</i><span><small>BOARD · {board.pages.length} onglet{board.pages.length>1?"s":""}</small><strong>{board.name}</strong><em>{board.summary||"Sans résumé"}</em></span><b>Ouvrir ›</b></button>
+        <details className="global-item-actions"><summary aria-label={`Actions pour ${board.name}`} title="Actions">⋮</summary><div><button type="button" onClick={()=>deleteBoard(board.id)}>Supprimer</button></div></details>
+      </article>)}</div>:<div className="global-project-board-empty"><i>▦</i><b>Votre Board est vide</b><p>Créez un board avec un nom et un résumé, puis ajoutez des onglets.</p><button type="button" onClick={()=>setCreateOpen(true)}>＋ Créer un premier board</button></div>}
+    </>}
+    {selectedBoard&&selectedPage&&<div ref={workspaceRef} className={`global-project-board-workspace${isFullscreen?" is-fullscreen":""}`}>
+      <aside>
+        <div><span>BOARD</span><strong>{selectedBoard.name}</strong><p>{selectedBoard.summary||"Sans résumé"}</p></div>
+        <nav aria-label="Pages du board">{selectedBoard.pages.map((page,index)=><button type="button" className={selectedPage.id===page.id?"active":""} key={page.id} onClick={()=>setSelectedPageId(page.id)}><small>{String(index+1).padStart(2,"0")}</small><span>{page.title}</span></button>)}</nav>
+        <button type="button" className="global-project-board-add-page" onClick={addPage}>＋ Nouvel onglet</button>
+      </aside>
+      <article className="global-project-board-canvas"
+        onClick={event=>{if((event.target as HTMLElement).closest(".global-project-board-free-canvas")===event.target)setSelectedBlockId(null)}}
+        onDragOver={event=>event.preventDefault()}
+        onDoubleClick={event=>{
+          if((event.target as HTMLElement).closest(".global-project-board-block"))return;
+          const canvas=event.currentTarget.querySelector(".global-project-board-free-canvas") as HTMLElement|null;
+          if(!canvas)return;
+          const rect=canvas.getBoundingClientRect();
+          addBlock("text","",Math.max(10,event.clientX-rect.left),Math.max(10,event.clientY-rect.top));
+        }}
+        onDrop={event=>{
+          event.preventDefault();
+          const canvas=event.currentTarget.querySelector(".global-project-board-free-canvas") as HTMLElement|null;
+          if(!canvas)return;
+          const rect=canvas.getBoundingClientRect();
+          const x=Math.max(10,event.clientX-rect.left);const y=Math.max(10,event.clientY-rect.top);
+          const blockId=event.dataTransfer.getData("text/x-board-block");
+          if(blockId)updateBlock(blockId,{x,y});
+          else{const file=Array.from(event.dataTransfer.files)[0];if(file)readImage(file,x,y)}
+        }}>
+        <header><input value={selectedPage.title} maxLength={120} aria-label="Titre de l’onglet" onChange={event=>updateBoard(selectedBoard.id,board=>({...board,pages:board.pages.map(page=>page.id===selectedPage.id?{...page,title:event.target.value}:page)}))}/>
+          <div><label>＋ Image<input type="file" accept="image/*" onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(file)readImage(file,80,80)}}/></label><button type="button" onClick={()=>addBlock("text","",80,80)}>＋ Texte</button><button type="button" disabled={selectedBoard.pages.length===1} onClick={deletePage}>Supprimer l’onglet</button><button type="button" className="global-project-board-fullscreen" onClick={()=>void toggleFullscreen()}>{isFullscreen?"⊗ Quitter":"⛶ Plein écran"}</button></div>
+        </header>
+        <div className="global-project-board-free-canvas">
+          {selectedPage.blocks.map((block,index)=><section className={`global-project-board-block ${block.type}${selectedBlockId===block.id?" selected":""}`} key={block.id}
+            draggable
+            style={{left:block.x||80,top:block.y||80,width:block.width||260}}
+            onClick={event=>{event.stopPropagation();setSelectedBlockId(block.id)}}
+            onDragStart={event=>event.dataTransfer.setData("text/x-board-block",block.id)}
+            onDragOver={event=>event.preventDefault()}>
+            <nav><button type="button" draggable={false} onClick={()=>updateBlock(block.id,{width:Math.min(520,(block.width||260)+40)})} aria-label="Élargir">↔</button><button type="button" draggable={false} onClick={()=>removeBlock(block.id)} aria-label="Supprimer le bloc">×</button></nav>
+            {block.type==="text"?<textarea value={block.content} rows={5} maxLength={12000} placeholder="Écrivez ici…" onChange={event=>updateBlock(block.id,{content:event.target.value})}/>:<><img src={block.content} alt={block.caption||"Image du board"} /><input value={block.caption||""} maxLength={180} placeholder="Description de l’image" onChange={event=>updateBlock(block.id,{caption:event.target.value})}/></>}
+          </section>)}
+          {!selectedPage.blocks.length&&<button type="button" className="global-project-board-add-block" onClick={()=>addBlock("text")}>＋ Ajouter du texte ou déposer une image</button>}
+        </div>
+      </article>
+    </div>}
+    {createOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="global-project-submodal global-project-board-create" role="dialog" aria-modal="true" aria-label="Créer un board" onMouseDown={event=>event.stopPropagation()}><header><div><span>NOUVEAU BOARD</span><h3>Créer un board</h3></div><button type="button" aria-label="Fermer" onClick={()=>setCreateOpen(false)}>×</button></header><label>Nom du board<input autoFocus value={name} maxLength={120} placeholder="Ex. Étude du produit" onChange={event=>setName(event.target.value)}/></label><label>Résumé<textarea value={summary} rows={4} maxLength={500} placeholder="Présentez brièvement l’objectif du board." onChange={event=>setSummary(event.target.value)}/></label><footer><button type="button" onClick={()=>setCreateOpen(false)}>Annuler</button><button type="button" className="primary" disabled={!name.trim()} onClick={createBoard}>Créer le board</button></footer></section></div>}
+  </section>;
+}
+
+function GlobalProjectToolbox({project,projectId,tabs,canManage,canModify,canMove,canDelete,onCreateNote,onUpdateNote,onDeleteNote,onMoveNote}:{project:GlobalProject;projectId:string;tabs:string[];canManage:boolean;canModify:boolean;canMove:boolean;canDelete:boolean;onCreateNote:MvpSharedProps["onCreateGlobalNote"];onUpdateNote:MvpSharedProps["onUpdateGlobalNote"];onDeleteNote:MvpSharedProps["onDeleteGlobalNote"];onMoveNote:MvpSharedProps["onMoveGlobalNote"]}) {
+  const [tool,setTool]=useState<"Checklist"|"Board"|"Bloc Note"|null>(null);
+  const [noteTitle,setNoteTitle]=useState("");
+  const [noteSubject,setNoteSubject]=useState("");
+  const [noteDescription,setNoteDescription]=useState("");
+  const [saving,setSaving]=useState(false);
+  const saveNote=async()=>{
+    if(!noteTitle.trim())return;
+    setSaving(true);
+    try{
+      if(await onCreateNote({projectId,title:noteTitle.trim(),subject:noteSubject.trim(),description:noteDescription.trim()})){setNoteTitle("");setNoteSubject("");setNoteDescription("")}
+    }finally{setSaving(false)}
+  };
+  if(tool==="Checklist")return <section className="global-project-toolbox"><header><button type="button" className="global-project-tool-back" onClick={()=>setTool(null)}>← Tous les outils</button><h3>Checklist</h3></header><GlobalProjectChecklist projectId={projectId} location="Boîte à outils" tabs={tabs}/></section>;
+  if(tool==="Board")return <section className="global-project-toolbox"><header><button type="button" className="global-project-tool-back" onClick={()=>setTool(null)}>← Tous les outils</button></header><GlobalProjectBoard projectId={projectId}/></section>;
+  if(tool==="Bloc Note")return <section className="global-project-toolbox global-project-note-tool">
+    <header><button type="button" className="global-project-tool-back" onClick={()=>setTool(null)}>← Tous les outils</button><div><span>NOTES DU PROJET</span><h3>Bloc Note</h3></div></header>
+    {canManage&&<div className="global-project-tool-note-form"><input value={noteTitle} maxLength={160} placeholder="Titre de la note" onChange={event=>setNoteTitle(event.target.value)}/><input value={noteSubject} maxLength={160} placeholder="Sujet" onChange={event=>setNoteSubject(event.target.value)}/><textarea value={noteDescription} rows={3} maxLength={3000} placeholder="Description" onChange={event=>setNoteDescription(event.target.value)}/><button type="button" className="primary" disabled={saving||!noteTitle.trim()} onClick={()=>void saveNote()}>{saving?"Enregistrement…":"＋ Ajouter la note"}</button></div>}
+    {project.notes?.length?<div className="global-project-note-grid">{project.notes.map(note=><article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={project.title}/><label>État<select value={note.status||"todo"} disabled={!canModify} onChange={event=>void onUpdateNote(projectId,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>{}} onDelete={()=>void onDeleteNote(projectId,note.id)}/></article>)}</div>:<p className="global-project-overview-empty">Aucune note dans ce projet.</p>}
+  </section>;
+  return <section className="global-project-toolbox"><header><div><span>BOÎTE À OUTILS DU PROJET</span><h3>Outils disponibles</h3></div></header><div className="global-project-tool-grid">
+    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Checklist")}><i>✓</i><strong>Checklist</strong><small>Contrôles et étapes</small><b>Ouvrir ›</b></button>
+    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Board")}><i>▦</i><strong>Board</strong><small>Pages et notes libres</small><b>Ouvrir ›</b></button>
+    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Bloc Note")}><i>▤</i><strong>Bloc Note</strong><small>Notes liées au projet</small><b>Ouvrir ›</b></button>
+  </div></section>;
+}
+
+function GlobalProjectChecklist({projectId,location,tabs,activeTabOnly=false}:{projectId:string;location:string;tabs:string[];activeTabOnly?:boolean}) {
+  const storageKey=`eureka-project-checklists:${projectId}`;
+  const draftStorageKey=`eureka-project-checklist-draft:${projectId}`;
+  const [checklists,setChecklists]=useState<GlobalProjectChecklist[]>([]);
+  const [name,setName]=useState("");
+  const [draft,setDraft]=useState<GlobalProjectChecklistItem[]>([]);
+  const [placement,setPlacement]=useState(location==="Boîte à outils"?location:location);
+  const [editingId,setEditingId]=useState<string|null>(null);
+  const [open,setOpen]=useState(false);
+  const [hydrated,setHydrated]=useState(false);
+
+  useEffect(()=>{
+    try{
+      const stored=window.localStorage.getItem(storageKey);
+      if(stored){const parsed=JSON.parse(stored);if(Array.isArray(parsed))setChecklists(parsed)}
+      const storedDraft=window.localStorage.getItem(draftStorageKey);
+      if(storedDraft){
+        const parsed=JSON.parse(storedDraft);
+        if(parsed&&typeof parsed==="object"){setName(parsed.name||"");setDraft(Array.isArray(parsed.items)?parsed.items:[]);setPlacement(parsed.location||location);setEditingId(parsed.editingId||null)}
+      }
+    }catch{}
+    setHydrated(true);
+  },[storageKey,draftStorageKey,location]);
+
+  useEffect(()=>{
+    if(hydrated)window.localStorage.setItem(storageKey,JSON.stringify(checklists));
+  },[hydrated,checklists,storageKey]);
+  useEffect(()=>{
+    if(hydrated)window.localStorage.setItem(draftStorageKey,JSON.stringify({name,items:draft,location:placement,editingId}));
+  },[hydrated,name,draft,placement,editingId,draftStorageKey]);
+
+  const visible=checklists.filter(checklist=>checklist.location===location);
+  const allValidated=name.trim().length>0&&draft.length>0&&draft.every(item=>item.done&&item.label.trim());
+  const openNew=()=>{
+    if(draft.length&&editingId===null){setOpen(true);return}
+    setEditingId(null);setName("");setDraft([{id:`line-${Date.now()}`,label:"",done:false}]);setPlacement(location==="Boîte à outils"?location:location);setOpen(true);
+  };
+  const openEdit=(checklist:GlobalProjectChecklist)=>{
+    if(editingId===checklist.id&&draft.length){setOpen(true);return}
+    setEditingId(checklist.id);setName(checklist.name);setDraft(checklist.items.map(item=>({...item,done:false})));setPlacement(checklist.location);setOpen(true);
+  };
+  const addDraftLine=()=>setDraft(current=>[...current,{id:`line-${Date.now()}`,label:"",done:false}]);
+  const removeDraftLine=(id:string)=>setDraft(current=>current.filter(item=>item.id!==id));
+  const validateDraftLine=(id:string)=>setDraft(current=>current.map(item=>item.id===id&&item.label.trim()?{...item,done:true}:item));
+  const cancelChecklist=()=>{
+    setName("");setDraft([]);setPlacement(location==="Boîte à outils"?location:location);setEditingId(null);
+    window.localStorage.removeItem(draftStorageKey);setOpen(false);
+  };
+  const validateChecklist=()=>{
+    if(!allValidated)return;
+    const saved:GlobalProjectChecklist={id:editingId||`checklist-${Date.now()}`,name:name.trim(),location:placement,items:draft.map(item=>({...item,done:false}))};
+    setChecklists(current=>editingId?current.map(checklist=>checklist.id===editingId?saved:checklist):[...current,saved]);
+    setName("");setDraft([]);setEditingId(null);setPlacement(location);window.localStorage.removeItem(draftStorageKey);setOpen(false);
+  };
+  const deleteChecklist=(id:string)=>setChecklists(current=>current.filter(checklist=>checklist.id!==id));
+
+  return <>
+    {location==="Boîte à outils"&&<section className="global-project-toolbox">
+      <header><div><span>BOÎTE À OUTILS DU PROJET</span><h3>Outils disponibles</h3></div><button type="button" className="primary" onClick={openNew}>＋ Nouvelle checklist</button></header>
+      {checklists.length?<div className="global-project-checklist-card-grid">{checklists.map(checklist=>{const completed=checklist.items.filter(item=>item.done).length;const progress=checklist.items.length?Math.round(completed/checklist.items.length*100):0;return <article className="global-project-checklist-card" key={checklist.id}>
+        <button type="button" className="global-project-checklist-card-open" onClick={()=>openEdit(checklist)}><i>✓</i><span><small>CHECKLIST · {checklist.location}</small><strong>{checklist.name}</strong><em>{completed}/{checklist.items.length} validées</em></span></button>
+        <details className="global-item-actions"><summary aria-label={`Actions pour ${checklist.name}`} title="Actions">⋮</summary><div><button type="button" onClick={()=>openEdit(checklist)}>Modifier / déplacer</button><button type="button" onClick={()=>deleteChecklist(checklist.id)}>Supprimer</button></div></details>
+        <div className="global-project-checklist-progress"><span style={{width:`${progress}%`}}></span></div>
+        <div className="global-project-checklist-saved">{checklist.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} onChange={event=>setChecklists(current=>current.map(line=>line.id===checklist.id?{...line,items:line.items.map(saved=>saved.id===item.id?{...saved,done:event.target.checked}:saved)}:line))}/><span>{item.label}</span></label>)}</div>
+      </article>})}</div>:<p className="global-project-overview-empty">Aucune checklist créée. Créez une checklist pour commencer.</p>}
+    </section>}
+    {location!=="Boîte à outils"&&visible.length>0&&<section className="global-project-checklists-at-location">
+      {visible.map(checklist=>{const completed=checklist.items.filter(item=>item.done).length;const progress=checklist.items.length?Math.round(completed/checklist.items.length*100):0;return <article className="global-project-checklist-card" key={checklist.id}>
+        <button type="button" className="global-project-checklist-card-open" onClick={()=>openEdit(checklist)}><i>✓</i><span><small>CHECKLIST</small><strong>{checklist.name}</strong><em>{completed}/{checklist.items.length} validées</em></span></button>
+        <details className="global-item-actions"><summary aria-label={`Actions pour ${checklist.name}`} title="Actions">⋮</summary><div><button type="button" onClick={()=>openEdit(checklist)}>Modifier / déplacer</button><button type="button" onClick={()=>deleteChecklist(checklist.id)}>Supprimer</button></div></details>
+        <div className="global-project-checklist-progress"><span style={{width:`${progress}%`}}></span></div>
+        <div className="global-project-checklist-saved">{checklist.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} onChange={event=>setChecklists(current=>current.map(line=>line.id===checklist.id?{...line,items:line.items.map(saved=>saved.id===item.id?{...saved,done:event.target.checked}:saved)}:line))}/><span>{item.label}</span></label>)}</div>
+      </article>})}
+    </section>}
+    {open&&<div className="global-project-submodal-backdrop" onMouseDown={()=>setOpen(false)}>
+      <section className="global-project-checklist-modal" role="dialog" aria-modal="true" aria-label="Checklist du projet" onMouseDown={event=>event.stopPropagation()}>
+        <header><div><span>BOÎTE À OUTILS · CHECKLIST</span><h3>{editingId?"Modifier la checklist":"Créer une checklist"}</h3></div><button type="button" aria-label="Fermer" onClick={()=>setOpen(false)}>×</button></header>
+        <div className="global-project-checklist-draft">
+          <label className="global-project-checklist-name">Nom de la checklist<input autoFocus value={name} maxLength={120} placeholder="Ex. Contrôle qualité" onChange={event=>setName(event.target.value)}/></label>
+          <label className="global-project-checklist-placement">Placer la checklist<select value={placement} onChange={event=>setPlacement(event.target.value)}>{tabs.map(tab=><option key={tab} value={tab}>{tab}</option>)}</select></label>
+          {draft.map((item,index)=><div className={`global-project-checklist-line${item.done?" validated":""}`} key={item.id}>
+            <small>{String(index+1).padStart(2,"0")}</small>
+            <input value={item.label} maxLength={180} placeholder={`Nouvelle ligne ${index+1}`} onChange={event=>setDraft(current=>current.map(line=>line.id===item.id?{...line,label:event.target.value,done:false}:line))}/>
+            <button type="button" disabled={!item.label.trim()} className={item.done?"validated":""} onClick={()=>validateDraftLine(item.id)}>{item.done?"Validée":"Valider"}</button>
+            <button type="button" className="global-project-checklist-remove" aria-label={`Supprimer la ligne ${index+1}`} onClick={()=>removeDraftLine(item.id)}>×</button>
+          </div>)}
+          <button type="button" className="global-project-checklist-add" onClick={addDraftLine}>＋ Ajouter une ligne</button>
+        </div>
+        <footer><button type="button" onClick={cancelChecklist}>Annuler</button><button type="button" className="primary" disabled={!allValidated} onClick={validateChecklist}>Valider la checklist</button></footer>
+      </section>
+    </div>}
+  </>;
+}
+
 function GlobalProjectDetailModal({
-  project,currentUserId,isGlobalAdmin,tabs,activeTab,onTabChange,onClose,onAccept,onCreateMilestone,onCreateNote,onCreateTask,onCreateTaskSubject,onClaimTask,onUpdateTask,onDeleteTask,onUpdatePermissions,availableParticipants,onInviteParticipants,onUpdateNote,onCreateSession,onUpdateSession,onSaveSessionReport,onUploadSessionDocument,onCreateTimeEntry,onAddTaskComment,onUploadTaskDocument,onSaveSpecification,onSetSpecificationLock,onMoveTask,globalTypography,onUpdateTypography
+  project,allProjects,currentUserId,isGlobalAdmin,tabs,activeTab,onTabChange,onClose,onAccept,onCreateMilestone,onCreateNote,onCreateTask,onCreateTaskSubject,onClaimTask,onUpdateTask,onDeleteTask,onUpdatePermissions,availableParticipants,onInviteParticipants,onUpdateNote,onMoveNote,onDeleteNote,onMoveTask,onMoveTaskSubject,onDeleteTaskSubject,onCreateFolder,onRenameFolder,onDeleteFolder,onUploadDocument,onMoveDocument,onDeleteDocument,onCreateSession,onUpdateSession,onSaveSessionReport,onUploadSessionDocument,onCreateTimeEntry,onAddTaskComment,onUploadTaskDocument,onSaveSpecification,onSetSpecificationLock,globalTypography,onUpdateTypography
 }:{
   project:GlobalProject;
+  allProjects:GlobalProject[];
   currentUserId:string;
   isGlobalAdmin:boolean;
   tabs:string[];
@@ -1933,6 +2448,16 @@ function GlobalProjectDetailModal({
   availableParticipants:PlatformUser[];
   onInviteParticipants:MvpSharedProps["onInviteGlobalExampleParticipants"];
   onUpdateNote:MvpSharedProps["onUpdateGlobalNote"];
+  onMoveNote:MvpSharedProps["onMoveGlobalNote"];
+  onDeleteNote:MvpSharedProps["onDeleteGlobalNote"];
+  onMoveTaskSubject:MvpSharedProps["onMoveGlobalTaskSubject"];
+  onDeleteTaskSubject:MvpSharedProps["onDeleteGlobalTaskSubject"];
+  onCreateFolder:MvpSharedProps["onCreateGlobalFolder"];
+  onRenameFolder:MvpSharedProps["onRenameGlobalFolder"];
+  onDeleteFolder:MvpSharedProps["onDeleteGlobalFolder"];
+  onUploadDocument:MvpSharedProps["onUploadGlobalDocument"];
+  onMoveDocument:MvpSharedProps["onMoveGlobalDocument"];
+  onDeleteDocument:MvpSharedProps["onDeleteGlobalDocument"];
   onCreateSession:MvpSharedProps["onCreateGlobalSession"];
   onUpdateSession:MvpSharedProps["onUpdateGlobalSession"];
   onSaveSessionReport:MvpSharedProps["onSaveGlobalSessionReport"];
@@ -1955,6 +2480,7 @@ function GlobalProjectDetailModal({
   const [participantsOpen,setParticipantsOpen]=useState(false);
   const [inviteParticipantId,setInviteParticipantId]=useState("");
   const [invitingParticipant,setInvitingParticipant]=useState(false);
+  const [moveRequest,setMoveRequest]=useState<GlobalMoveRequest|null>(null);
   const [milestoneOpen,setMilestoneOpen]=useState(false);
   const [noteOpen,setNoteOpen]=useState(false);
   const [taskOpen,setTaskOpen]=useState(false);
@@ -2050,7 +2576,6 @@ function GlobalProjectDetailModal({
   const moveSessionCarousel=(direction:number)=>sessionTrackRef.current?.scrollBy({left:direction*300,behavior:"smooth"});
   const priorityRank:Record<GlobalProjectTaskPriority,number>={urgent:0,high:1,normal:2,low:3};
   const priorityTasks=[...project.tasks].filter(task=>task.status!=="done").sort((a,b)=>priorityRank[a.priority]-priorityRank[b.priority]||(a.dueAt||"9999").localeCompare(b.dueAt||"9999")).slice(0,3);
-  const overviewDocuments=[...project.tasks.flatMap(task=>task.documents.map(document=>({document,context:task.title}))),...(project.sessions||[]).flatMap(session=>(session.documents||[]).map(document=>({document,context:session.title})))];
   const saveMilestone=async()=>{
     setSaving(true);
     try{if(await onCreateMilestone(project.id,milestoneTitle.trim(),milestoneDueAt||undefined)){setMilestoneOpen(false);setMilestoneTitle("");setMilestoneDueAt("")}}
@@ -2085,6 +2610,13 @@ function GlobalProjectDetailModal({
     setTypographySaving(true);
     try{if(await onUpdateTypography(settings))setTypographyDraft(settings)}
     finally{setTypographySaving(false)}
+  };
+  const moveItem=async(request:GlobalMoveRequest,destination:GlobalMoveDestination)=>{
+    if(request.kind==="task"&&request.sourceProjectId&&destination.subjectId)return onMoveTask(request.sourceProjectId,request.id,destination.projectId,destination.subjectId);
+    if(request.kind==="subject"&&request.sourceProjectId)return onMoveTaskSubject(request.sourceProjectId,request.id,destination.projectId);
+    if(request.kind==="note")return onMoveNote(request.sourceProjectId,request.id,destination.projectId||undefined);
+    if(request.kind==="document"&&request.sourceProjectId)return onMoveDocument(request.sourceProjectId,request.id,destination.projectId,destination.folderId);
+    return false;
   };
   const openNewTask=()=>{setTaskSubject(selectedSubject?.name||"");setTaskOpen(true)};
   const saveSessionReport=async(status:"draft"|"submitted"|"validated")=>{
@@ -2123,10 +2655,9 @@ function GlobalProjectDetailModal({
         </div>
         <div className="global-project-mode-bar">
           <nav className="global-project-tabs" aria-label="Informations du projet">{tabs.map(tab=><button type="button" className={activeTab===tab?"active":""} key={tab} onClick={()=>onTabChange(tab)}>{tab}</button>)}</nav>
-          <button type="button" className="global-project-participants-open" onClick={()=>setParticipantsOpen(true)}>Participants · {project.participants.length}</button>
           {isGlobalAdmin||project.createdBy===currentUserId?<button type="button" className={`global-project-organization-toggle ${organizationMode?"active":""}`} onClick={()=>setOrganizationMode(value=>!value)}>{organizationMode?"Quitter le mode organisation":"Mode organisation"}</button>:null}
         </div>
-        <div className="global-project-detail-content">
+        <div className={`global-project-detail-content${activeTab==="Cahier des charges"?" global-project-detail-specification":""}`}>
           {activeTab==="Vue d’ensemble"&&<>
             <section className="project-timeline global-project-overview-timeline" aria-label="Chronologie du projet">
               <div className="timeline-heading"><div><span>CHRONOLOGIE DU PROJET</span><h3>Jalons et calendrier</h3></div><strong>{project.status==="archived"?"Projet clôturé":globalTimelineHasScheduledEnd?"Prochaine échéance planifiée":"Chronologie à jour"}</strong></div>
@@ -2146,21 +2677,34 @@ function GlobalProjectDetailModal({
               </section>
               <section className="global-project-overview-card global-project-overview-priorities">
                 <header><div><span>À TRAITER EN PRIORITÉ</span><h3>Tâches prioritaires</h3></div><button type="button" onClick={()=>onTabChange("Tâches")}>Toutes les tâches</button></header>
-                {priorityTasks.length?<ol>{priorityTasks.map(task=><li key={task.id}><button type="button" onClick={()=>setSelectedTaskId(task.id)}><span className={`global-project-priority ${task.priority}`}>{globalTaskPriorityLabels[task.priority]}</span><strong>{task.title}</strong><small>{task.assigneeName?`Responsable : ${task.assigneeName}`:"Sans responsable"} · {globalTaskStatusLabels[task.status]}</small><time>{task.dueAt?`Échéance ${formatDate(task.dueAt)}`:"Sans échéance"}</time></button></li>)}</ol>:<p className="global-project-overview-empty">Aucune tâche ouverte dans ce projet.</p>}
+                {priorityTasks.length?<div className="global-project-task-tiles global-project-overview-task-tiles">{priorityTasks.map(task=><article className="global-project-task-tile" key={task.id}>
+                  <button type="button" className="global-project-task-open" onClick={()=>setSelectedTaskId(task.id)}>
+                    <span className="global-project-task-tile-heading"><i className={`priority ${task.priority}`}>{globalTaskPriorityLabels[task.priority]}</i><i className={task.status}>{globalTaskStatusLabels[task.status]}</i></span>
+                    <strong>{task.title}</strong>{task.description&&<p>{task.description}</p>}
+                    <small className="global-project-task-assignee">{task.assigneeUserId?`Attribuée à ${task.assigneeName||"un participant"}`:"Non attribuée"}</small>
+                    <small>{formatDate(task.dueAt)}</small>
+                  </button>
+                  {canManage&&!task.assigneeUserId&&task.status!=="done"&&<button type="button" className="global-project-task-claim" disabled={saving} onClick={()=>void onClaimTask(project.id,task.id)}>＋ Prendre cette tâche</button>}
+                  <GlobalItemMenu label={task.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"task",id:task.id,sourceProjectId:project.id,label:task.title})} onDelete={()=>void onDeleteTask(project.id,task.id)}/>
+                </article>)}</div>:<p className="global-project-overview-empty">Aucune tâche ouverte dans ce projet.</p>}
               </section>
               <section className="global-project-overview-card global-project-overview-milestones">
                 <header><div><span>ÉTAPES DU PROJET</span><h3>Jalons</h3></div>{canManage&&<button type="button" disabled={project.status==="archived"} onClick={()=>setMilestoneOpen(true)}>＋ Ajouter</button>}</header>
                 {project.milestones.length?<ol>{project.milestones.slice(0,5).map((milestone,index)=><li key={milestone.id}><i>{index+1}</i><span><b>{milestone.title}</b><time>{milestone.dueAt?formatDate(milestone.dueAt):"Date à préciser"}</time></span></li>)}</ol>:<p className="global-project-overview-empty">Les jalons enregistrés apparaîtront ici.</p>}
                 {project.milestones.length>5&&<small>{project.milestones.length-5} jalon{project.milestones.length-5===1?"":"s"} supplémentaire{project.milestones.length-5===1?"":"s"} sur la frise.</small>}
               </section>
-              <section className="global-project-overview-card global-project-overview-documents">
-                <header><div><span>RESSOURCES DU PROJET</span><h3>Documents</h3></div><button type="button" onClick={()=>onTabChange("Documents")}>Tous les documents</button></header>
-                {overviewDocuments.length?<ul>{overviewDocuments.slice(0,5).map(({document,context})=><li key={document.id}><span>▤</span><div><b>{document.originalName}</b><small>{context} · {document.uploadedBy||"Participant"}</small></div>{canExport?<a href={document.downloadUrl}>Télécharger</a>:<small>Lecture seule</small>}</li>)}</ul>:<p className="global-project-overview-empty">Les documents ajoutés aux tâches ou aux séances apparaîtront ici.</p>}
-                {overviewDocuments.length>5&&<small>{overviewDocuments.length-5} document{overviewDocuments.length-5===1?"":"s"} supplémentaire{overviewDocuments.length-5===1?"":"s"} disponible{overviewDocuments.length-5===1?"":"s"} dans l’onglet Documents.</small>}
+              <section className="global-project-overview-card global-project-overview-participants">
+                <header><div><span>ÉQUIPE DU PROJET</span><h3>Participants · {project.participants.length}</h3></div></header>
+                {project.isExample&&(isGlobalAdmin||project.createdBy===currentUserId)&&<div className="global-project-example-invite"><label>Inviter un participant réel au projet exemple<select value={inviteParticipantId} onChange={event=>setInviteParticipantId(event.target.value)}><option value="">Choisir un compte actif</option>{availableParticipants.map(person=><option key={person.id} value={person.id}>{person.name} · {person.role}</option>)}</select></label><button type="button" disabled={!inviteParticipantId||invitingParticipant} onClick={async()=>{setInvitingParticipant(true);try{if(await onInviteParticipants(project.id,[inviteParticipantId]))setInviteParticipantId("")}finally{setInvitingParticipant(false)}}}>{invitingParticipant?"Invitation…":"Inviter"}</button></div>}
+                <div className="global-project-participant-list">{project.participants.map(person=>{
+                  const permission=project.permissions?.find(item=>item.userId===person.userId);
+                  const admin=person.userId===project.createdBy||person.role==="Admin Eurêka";
+                  return <article key={person.userId}><i>{person.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i><span><b>{person.name}{person.userId===project.createdBy?" · Créateur":""}</b><small>{person.role}{person.email?` · ${person.email}`:""}</small>{(isGlobalAdmin||project.createdBy===currentUserId)&&!admin&&<div className="global-project-permissions"><label><input type="checkbox" checked={permission?.canImport||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,event.target.checked,permission?.canExport||false,permission?.canMove||false,permission?.canDelete||false,permission?.canModify||false)}/>Importer</label><label><input type="checkbox" checked={permission?.canExport||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,event.target.checked,permission?.canMove||false,permission?.canDelete||false,permission?.canModify||false)}/>Exporter</label><label><input type="checkbox" checked={permission?.canMove||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,event.target.checked,permission?.canDelete||false,permission?.canModify||false)}/>Déplacer</label><label><input type="checkbox" checked={permission?.canDelete||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,permission?.canMove||false,event.target.checked,permission?.canModify||false)}/>Supprimer</label><label><input type="checkbox" checked={permission?.canModify||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,permission?.canMove||false,permission?.canDelete||false,event.target.checked)}/>Modifier le cahier</label></div>}</span><em className={person.status}>{admin?"Tous les droits":person.status==="accepted"?"A rejoint le projet":"En attente"}</em></article>;
+                })}</div>
               </section>
             </div>
           </>}
-          {activeTab==="Cahier des charges"&&<section className="global-project-specification">
+          {activeTab==="Cahier des charges"&&<section className="global-project-specification global-project-specification-page">
             <header><div><span>DOCUMENT DU PROJET · {specificationLocked?"VERROUILLÉ":"MODIFIABLE"}</span><h3>Cahier des charges</h3></div>{canLockSpecification&&<button type="button" disabled={specificationSaving||project.status==="archived"} onClick={()=>void toggleSpecificationLock()}>{specificationLocked?"Déverrouiller":"Verrouiller"}</button>}</header>
             {specificationLocked&&<p className="global-project-specification-notice">Document verrouillé : vous pouvez le consulter, mais ses champs ne sont pas modifiables.</p>}
             <div className="global-project-specification-sections">{specificationSections.map(section=><fieldset key={section.title}><legend>{section.title}</legend>{section.fields.map(([key,label])=><label key={key}><span>{label}</span><textarea rows={key==="projectName"||key==="reference"||key==="client"||key==="manager"||key==="createdAt"||key==="version"?2:4} maxLength={12000} value={specification[key]||""} disabled={!canModify||specificationLocked} onChange={event=>setSpecification(current=>({...current,[key]:event.target.value}))}/></label>)}</fieldset>)}</div>
@@ -2168,7 +2712,7 @@ function GlobalProjectDetailModal({
           </section>}
           {activeTab==="Apparence du site"&&project.isExample&&<section className="global-project-typography">
             <header><div><span>PARAMÈTRES GLOBAUX · TOUS LES PROJETS</span><h3>Tailles de police</h3><p>Les changements s’appliquent à l’ensemble du site et sont conservés après actualisation.</p></div></header>
-            {isGlobalAdmin?<><div className="global-project-typography-grid">{Object.entries({title:"Titres",subtitle:"Sous-titres",body:"Textes courants",secondary:"Textes secondaires",button:"Boutons",tab:"Onglets",input:"Champs de saisie",table:"Tableaux",card:"Encadrés et cartes"}).map(([key,label])=><label key={key}><span>{label}<b>{typographyDraft[key as keyof GlobalTypography]} px</b></span><input type="range" min="10" max="48" step="1" value={typographyDraft[key as keyof GlobalTypography]} onChange={event=>setTypographyDraft(current=>({...current,[key]:Number(event.target.value)}))}/></label>)}</div><footer><button type="button" disabled={typographySaving} onClick={()=>void saveTypography(defaultGlobalTypography)}>Réinitialiser par défaut</button><button type="button" className="primary" disabled={typographySaving} onClick={()=>void saveTypography(typographyDraft)}>{typographySaving?"Enregistrement…":"Enregistrer les tailles globales"}</button></footer></>:<p className="global-project-specification-notice">Seul un administrateur Eurêka peut modifier les tailles de police globales.</p>}
+            {isGlobalAdmin?<div className="global-project-typography-layout"><div className="global-project-typography-settings"><div className="global-project-typography-grid">{Object.entries({title:"Titres",subtitle:"Sous-titres",body:"Textes courants",secondary:"Textes secondaires",button:"Boutons",tab:"Onglets",input:"Champs de saisie",table:"Tableaux",card:"Encadrés et cartes"}).map(([key,label])=><label key={key}><span>{label}<b>{typographyDraft[key as keyof GlobalTypography]} px</b></span><input type="range" min="10" max="48" step="1" value={typographyDraft[key as keyof GlobalTypography]} onChange={event=>setTypographyDraft(current=>({...current,[key]:Number(event.target.value)}))}/></label>)}</div><footer><button type="button" disabled={typographySaving} onClick={()=>void saveTypography(defaultGlobalTypography)}>Réinitialiser par défaut</button><button type="button" className="primary" disabled={typographySaving} onClick={()=>void saveTypography(typographyDraft)}>{typographySaving?"Enregistrement…":"Enregistrer les tailles globales"}</button></footer></div><div className="global-typography-preview" style={{"--eureka-font-title":`${typographyDraft.title}px`,"--eureka-font-subtitle":`${typographyDraft.subtitle}px`,"--eureka-font-body":`${typographyDraft.body}px`,"--eureka-font-secondary":`${typographyDraft.secondary}px`,"--eureka-font-button":`${typographyDraft.button}px`,"--eureka-font-tab":`${typographyDraft.tab}px`,"--eureka-font-input":`${typographyDraft.input}px`,"--eureka-font-table":`${typographyDraft.table}px`,"--eureka-font-card":`${typographyDraft.card}px`} as CSSProperties}><span>APERÇU EN DIRECT</span><h1>Titre principal</h1><h2>Titre de section</h2><h3>Sous-titre de section</h3><h4>Sous-titre de carte</h4><h5>Petit titre</h5><h6>Titre secondaire</h6><p>Voici un texte courant avec une taille secondaire et un exemple de description complète.</p><small>Texte secondaire · 16 décembre 2026</small><nav><button type="button" className="active">Onglet actif</button><button type="button">Onglet</button></nav><label>Champ de saisie<input value="Texte d’exemple" readOnly/></label><article><strong>Carte de prévisualisation</strong><p>Le texte et tous les niveaux de titres suivent les paramètres sélectionnés.</p><button type="button">Bouton d’action</button></article><table><thead><tr><th>Élément</th><th>État</th></tr></thead><tbody><tr><td>Document</td><td>À jour</td></tr></tbody></table></div></div>:<p className="global-project-specification-notice">Seul un administrateur Eurêka peut modifier les tailles de police globales.</p>}
           </section>}
           {activeTab==="Tâches"&&<section className="global-project-tasks-panel">
             <header><div><span>ORGANISATION DU PROJET</span><h3>Tâches</h3></div>{canManage&&<div className="global-project-task-actions"><button type="button" onClick={()=>setSubjectOpen(true)}>＋ Ajouter un sujet</button></div>}</header>
@@ -2186,22 +2730,24 @@ function GlobalProjectDetailModal({
                     <span className="global-project-task-tile-open">Voir le détail　›</span>
                   </button>
                   {canManage&&!task.assigneeUserId&&task.status!=="done"&&<button type="button" className="global-project-task-claim" disabled={saving} onClick={()=>void onClaimTask(project.id,task.id)}>＋ Prendre cette tâche</button>}
-                  {canMove&&taskSubjects.length>1&&<label className="global-project-task-move">Déplacer vers<select aria-label={`Déplacer ${task.title} vers un autre sujet`} value={getTaskSubject(task)} onChange={event=>void onMoveTask(project.id,task.id,event.target.value)}>{taskSubjects.map(subject=><option key={subject.id} value={subject.name}>{subject.name}</option>)}</select></label>}
-                  {canDelete&&<button type="button" className="global-project-task-delete" onClick={()=>window.confirm(`Supprimer la tâche « ${task.title} » ?`)&&void onDeleteTask(project.id,task.id)}>Supprimer</button>}
+                  <GlobalItemMenu label={task.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"task",id:task.id,sourceProjectId:project.id,label:task.title})} onDelete={()=>void onDeleteTask(project.id,task.id)}/>
                 </article>)}</div>:<div className="global-project-empty"><b>Aucune tâche dans ce sujet</b><p>Ajoutez une tâche pour commencer à organiser ce sujet.</p>{canManage&&<button type="button" onClick={openNewTask}>＋ Ajouter une tâche</button>}</div>}
             </section>:taskSubjects.length?<div className="global-project-task-subject-grid">{taskSubjects.map(subject=>{
               const subjectTasks=project.tasks.filter(task=>getTaskSubject(task).toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr"));
-              return <button type="button" className="global-project-task-subject-card" key={subject.id} aria-label={`Ouvrir le sujet ${subject.name}, ${subjectTasks.length} tâche${subjectTasks.length===1?"":"s"}`} onClick={()=>setSelectedSubjectName(subject.name)}>
-                <span>SUJET DU PROJET</span><strong>{subject.name}</strong><small>{subjectTasks.length} tâche{subjectTasks.length===1?"":"s"}</small><em>Voir les tâches　›</em>
-              </button>;
+              return <article className="global-project-task-subject-card" key={subject.id}>
+                <button type="button" className="global-project-task-subject-open" aria-label={`Ouvrir le sujet ${subject.name}, ${subjectTasks.length} tâche${subjectTasks.length===1?"":"s"}`} onClick={()=>setSelectedSubjectName(subject.name)}><span>SUJET DU PROJET</span><strong>{subject.name}</strong><small>{subjectTasks.length} tâche{subjectTasks.length===1?"":"s"}</small><em>Voir les tâches　›</em></button>
+                <GlobalItemMenu label={subject.name} canMove={canMove} canDelete={canDelete&&subjectTasks.length===0} onMove={()=>setMoveRequest({kind:"subject",id:subject.id,sourceProjectId:project.id,label:subject.name})} onDelete={()=>void onDeleteTaskSubject(project.id,subject.id)}/>
+              </article>;
             })}</div>:<div className="global-project-empty"><b>Aucun sujet</b><p>Ajoutez un sujet pour structurer les tâches du projet.</p>{canManage&&<button type="button" onClick={()=>setSubjectOpen(true)}>＋ Ajouter un sujet</button>}</div>}
           </section>}
           {activeTab==="Bloc Note"&&<section className="global-project-notes-panel">
             <header><div><span>IDÉES ET POINTS À ABORDER</span><h3>Bloc Note</h3></div>{canManage&&<button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button>}</header>
             <div className="global-project-state-filters" aria-label="Filtrer les notes du projet">{(["Tous","À traiter","En cours","Traités"] as const).map(option=><button type="button" className={noteFilter===option?"active":""} key={option} onClick={()=>setNoteFilter(option)}>{option}</button>)}</div>
-            {project.notes?.filter(note=>noteFilter==="Tous"||(noteFilter==="À traiter"&&note.status==="todo")||(noteFilter==="En cours"&&note.status==="in_progress")||(noteFilter==="Traités"&&note.status==="treated")).length?<div className="global-project-note-grid">{project.notes.filter(note=>noteFilter==="Tous"||(noteFilter==="À traiter"&&note.status==="todo")||(noteFilter==="En cours"&&note.status==="in_progress")||(noteFilter==="Traités"&&note.status==="treated")).map(note=><article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={project.title}/><label>État<select value={note.status||"todo"}             disabled={!canModify} onChange={event=>void onUpdateNote(project.id,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label></article>)}</div>:<div className="global-project-empty"><b>Aucune note dans cet état</b><p>Ajoutez une idée ou modifiez le filtre.</p>{canManage&&<button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button>}</div>}
+            {project.notes?.filter(note=>noteFilter==="Tous"||(noteFilter==="À traiter"&&note.status==="todo")||(noteFilter==="En cours"&&note.status==="in_progress")||(noteFilter==="Traités"&&note.status==="treated")).length?<div className="global-project-note-grid">{project.notes.filter(note=>noteFilter==="Tous"||(noteFilter==="À traiter"&&note.status==="todo")||(noteFilter==="En cours"&&note.status==="in_progress")||(noteFilter==="Traités"&&note.status==="treated")).map(note=><article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={project.title}/><label>État<select value={note.status||"todo"} disabled={!canModify} onChange={event=>void onUpdateNote(project.id,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"note",id:note.id,sourceProjectId:project.id,label:note.title})} onDelete={()=>void onDeleteNote(project.id,note.id)}/></article>)}</div>:<div className="global-project-empty"><b>Aucune note dans cet état</b><p>Ajoutez une idée ou modifiez le filtre.</p>{canManage&&<button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button>}</div>}
           </section>}
-          {activeTab==="Documents"&&<section className="global-project-task-documents"><header><span>FICHIERS DES TÂCHES</span><h3>Documents du projet</h3></header>{project.tasks.some(task=>task.documents.length)?project.tasks.flatMap(task=>task.documents.map(document=><article key={document.id}><span>▤</span><div><b>{document.originalName}</b><small>{task.title} · ajouté par {document.uploadedBy||"un participant"} · {formatDate(document.createdAt.slice(0,10))}</small></div>{canExport?<a href={document.downloadUrl}>Télécharger</a>:<small>Export non autorisé</small>}</article>)):<p className="global-project-empty">Les documents téléversés dans les tâches apparaîtront ici et dans « Mes tâches ».</p>}</section>}
+          {activeTab==="Documents"&&<GlobalProjectDocumentsExplorer project={project} canImport={canImport} canExport={canExport} canMove={canMove} canDelete={canDelete} canModify={canModify} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onUploadDocument={onUploadDocument} onRequestMove={setMoveRequest} onDeleteDocument={onDeleteDocument}/>}
+          {activeTab==="Boîte à outils"&&<GlobalProjectToolbox project={project} projectId={project.id} tabs={tabs} canManage={canManage} canModify={canModify} canMove={canMove} canDelete={canDelete} onCreateNote={onCreateNote} onUpdateNote={onUpdateNote} onDeleteNote={onDeleteNote} onMoveNote={onMoveNote}/>}
+          {activeTab!=="Boîte à outils"&&<GlobalProjectChecklist projectId={project.id} location={activeTab} tabs={tabs} activeTabOnly/>}
           {activeTab==="Suivi"&&<section className="global-project-tracking-panel">
             {project.id===localDemoGlobalProjectId&&<p className="global-project-demo-note">Exemples du mode édition : séances, jalons, participants et heures de démonstration. Ces données ne sont pas enregistrées dans le projet réel.</p>}
             <section className="sessions-wheel global-project-sessions-wheel" aria-label="Historique et prochaines séances">
@@ -2272,6 +2818,7 @@ function GlobalProjectDetailModal({
         {sessionDetailFeedback&&<p className="global-project-session-feedback" role="status">{sessionDetailFeedback}</p>}
       </div>
     </section></div>}
+    {moveRequest&&<GlobalMoveBrowser request={moveRequest} projects={allProjects} currentUserId={currentUserId} isGlobalAdmin={isGlobalAdmin} onMove={moveItem} onClose={()=>setMoveRequest(null)}/>}
     {selectedTask&&<GlobalProjectTaskDetail project={project} task={selectedTask} currentUserId={currentUserId} canManage={canManage} canImport={canImport} canExport={canExport} onClose={()=>setSelectedTaskId(null)} onClaimTask={onClaimTask} onUpdateTask={onUpdateTask} onAddTaskComment={onAddTaskComment} onUploadTaskDocument={onUploadTaskDocument}/>}
   </>;
 }
@@ -2324,6 +2871,7 @@ function MyGlobalTasksBoard({shared}:{shared:MvpSharedProps}){
 
 function MyGlobalNotebookBoard({shared}:{shared:MvpSharedProps}){
   const [noteOpen,setNoteOpen]=useState(false);
+  const [moveRequest,setMoveRequest]=useState<GlobalMoveRequest|null>(null);
   const [filter,setFilter]=useState<"Tous"|"À traiter"|"En cours"|"Traités">("Tous");
   const [saving,setSaving]=useState(false);
   const [projectId,setProjectId]=useState("");
@@ -2338,11 +2886,12 @@ function MyGlobalNotebookBoard({shared}:{shared:MvpSharedProps}){
     try{if(await shared.onCreateGlobalNote({projectId:projectId||undefined,title:title.trim(),subject:subject.trim(),description:description.trim()})){setNoteOpen(false);setProjectId("");setTitle("");setSubject("");setDescription("")}}
     finally{setSaving(false)}
   };
+  const moveItem=async(request:GlobalMoveRequest,destination:GlobalMoveDestination)=>request.kind==="note"?shared.onMoveGlobalNote(request.sourceProjectId,request.id,destination.projectId||undefined):false;
   return <section className="mvp-workspace global-projects-board my-global-notebook">
     <div className="mvp-board-head"><div><span>VOTRE ESPACE DE TRAVAIL</span><h3>Mon bloc note</h3><p>Vos idées et points à discuter, liés ou non à un projet.</p></div><strong>{notes.length} note{notes.length===1?"":"s"}</strong></div>
     <div className="global-project-notes-toolbar"><span>Retrouvez ici les notes que vous avez ajoutées dans vos projets ou à titre personnel.</span><button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button></div>
     <div className="global-project-state-filters" aria-label="Filtrer les notes">{(["Tous","À traiter","En cours","Traités"] as const).map(option=><button type="button" className={filter===option?"active":""} key={option} onClick={()=>setFilter(option)}>{option}</button>)}</div>
-    {notes.filter(note=>filter==="Tous"||(filter==="À traiter"&&note.status==="todo")||(filter==="En cours"&&note.status==="in_progress")||(filter==="Traités"&&note.status==="treated")).length?<div className="global-project-note-grid">{notes.filter(note=>filter==="Tous"||(filter==="À traiter"&&note.status==="todo")||(filter==="En cours"&&note.status==="in_progress")||(filter==="Traités"&&note.status==="treated")).map(note=><article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note}/><label>État<select value={note.status} onChange={event=>void shared.onUpdateGlobalNote(note.projectId,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label></article>)}</div>:<div className="global-project-empty"><b>Aucune note dans cet état</b><p>Ajoutez une idée ou modifiez le filtre.</p><button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button></div>}
+    {notes.filter(note=>filter==="Tous"||(filter==="À traiter"&&note.status==="todo")||(filter==="En cours"&&note.status==="in_progress")||(filter==="Traités"&&note.status==="treated")).length?<div className="global-project-note-grid">{notes.filter(note=>filter==="Tous"||(filter==="À traiter"&&note.status==="todo")||(filter==="En cours"&&note.status==="in_progress")||(filter==="Traités"&&note.status==="treated")).map(note=>{const noteProject=shared.globalProjects.find(project=>project.id===note.projectId);const permission=noteProject?.permissions?.find(item=>item.userId===shared.currentUser.id);const canManage=shared.currentUser.role==="Admin Eurêka"||noteProject?.createdBy===shared.currentUser.id;const canMove=!note.projectId||canManage||permission?.canMove===true;const canDelete=!note.projectId||canManage||permission?.canDelete===true;return <article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={note.projectTitle}/><label>État<select value={note.status} disabled={Boolean(note.projectId)&&!canManage&&permission?.canModify!==true} onChange={event=>void shared.onUpdateGlobalNote(note.projectId,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"note",id:note.id,sourceProjectId:note.projectId,label:note.title,allowPersonal:true})} onDelete={()=>void shared.onDeleteGlobalNote(note.projectId,note.id)}/></article>})}</div>:<div className="global-project-empty"><b>Aucune note dans cet état</b><p>Ajoutez une idée ou modifiez le filtre.</p><button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button></div>}
     {noteOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setNoteOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="personal-note-title" onSubmit={event=>void saveNote(event)} onMouseDown={event=>event.stopPropagation()}>
       <header><div><span>MON BLOC NOTE</span><h3 id="personal-note-title">Ajouter une note</h3></div><button type="button" aria-label="Fermer" onClick={()=>setNoteOpen(false)}>×</button></header>
       <label>Projet (facultatif)<select value={projectId} onChange={event=>setProjectId(event.target.value)}><option value="">Aucun projet — note personnelle</option>{projects.map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label>
@@ -2351,6 +2900,7 @@ function MyGlobalNotebookBoard({shared}:{shared:MvpSharedProps}){
       <label>Description<textarea required maxLength={8000} rows={6} value={description} onChange={event=>setDescription(event.target.value)} placeholder="Décrivez librement l’idée ou le point à discuter."/></label>
       <footer><button type="button" disabled={saving} onClick={()=>setNoteOpen(false)}>Annuler</button><button type="submit" className="primary" disabled={saving||!title.trim()||!subject.trim()||!description.trim()}>{saving?"Publication…":"Publier la note"}</button></footer>
     </form></div>}
+    {moveRequest&&<GlobalMoveBrowser request={moveRequest} projects={shared.globalProjects} currentUserId={shared.currentUser.id} isGlobalAdmin={shared.currentUser.role==="Admin Eurêka"} onMove={moveItem} onClose={()=>setMoveRequest(null)}/>}
   </section>;
 }
 
@@ -6041,6 +6591,8 @@ export default function Home() {
       {id:"SIM-GSUBJECT-CONCEPTION",name:"Conception"},
       {id:"SIM-GSUBJECT-PROTOTYPE",name:"Prototype"},
     ],
+    folders:[],
+    documents:[],
     notes:[],
     tasks:[
       {id:"SIM-GTASK-CONCEPTION",title:"Valider les premières pistes",subject:"Conception",description:"Exemple de tâche pour tester la vue du sujet.",assigneeUserId:localDemoAdminId,assigneeName:"Alex Martin",status:"in_progress",priority:"normal",documents:[],activity:[]},
@@ -6222,7 +6774,24 @@ export default function Home() {
           try{if(typeof content==="string")content=JSON.parse(content)}catch{}
           specification={content:content&&typeof content==="object"?content:{},locked:Boolean(source.specification.locked),lockedBy:source.specification.locked_by||undefined,updatedAt:source.specification.updated_at||undefined};
         }
-        return {...project,isExample:Boolean(source?.is_example),specification,overviewPreference,permissions:(source?.permissions||[]).map((permission:any)=>({userId:permission.user_id,canImport:Boolean(permission.can_import),canExport:Boolean(permission.can_export),canMove:Boolean(permission.can_move),canDelete:Boolean(permission.can_delete),canModify:Boolean(permission.can_modify)})),sessions:(source?.sessions||[]).map((session:any)=>{let ids:string[]=[];let report:GlobalProjectSessionReport={...emptyGlobalProjectSessionReport};try{ids=JSON.parse(session.participant_ids||"[]")}catch{}try{report=typeof session.report==="string"?{...emptyGlobalProjectSessionReport,...JSON.parse(session.report)}:{...emptyGlobalProjectSessionReport,...session.report}}catch{}return{id:session.id,title:session.title,objective:session.objective,scheduledAt:session.scheduled_at,status:session.status,sessionType:session.session_type==="milestone"?"milestone":"session",participantIds:ids,report,reportStatus:session.report_status||"draft",reportAuthorId:session.report_author_id||undefined,reportSubmittedAt:session.report_submitted_at||undefined,reportValidatedBy:session.report_validated_by||undefined,reportValidatedAt:session.report_validated_at||undefined,documents:(session.documents||[]).map((document:any)=>({id:document.id,originalName:document.original_name,mimeType:document.mime_type,sizeBytes:Number(document.size_bytes),uploadedBy:document.uploaded_by||undefined,createdAt:document.created_at,downloadUrl:document.download_url}))}}),timeEntries:(source?.time_entries||[]).map((entry:any)=>({id:entry.id,sessionId:entry.session_id||undefined,taskId:entry.task_id||undefined,subject:entry.subject,personId:entry.person_id,personName:entry.person_name,minutes:Number(entry.minutes),startedAt:entry.started_at,endedAt:entry.ended_at})),notes:(source?.notes||[]).map((note:any)=>({id:note.id,projectId:project.id,projectTitle:project.title,title:note.title,subject:note.subject,description:note.description,authorUserId:note.author_user_id,authorName:note.author_name||"Utilisateur retiré",createdAt:note.created_at,status:note.status||"todo"}))};
+        return {
+          ...project,
+          isExample:Boolean(source?.is_example),
+          specification,
+          overviewPreference,
+          permissions:(source?.permissions||[]).map((permission:any)=>({userId:permission.user_id,canImport:Boolean(permission.can_import),canExport:Boolean(permission.can_export),canMove:Boolean(permission.can_move),canDelete:Boolean(permission.can_delete),canModify:Boolean(permission.can_modify)})),
+          folders:(source?.folders||[]).map((folder:any)=>({id:folder.id,projectId:folder.project_id,parentId:folder.parent_id||undefined,name:folder.name,createdAt:folder.created_at})),
+          documents:(source?.documents||[]).map((document:any)=>({id:document.id,projectId:document.project_id,folderId:document.folder_id||undefined,sourceKind:document.source_kind,sourceId:document.source_id||undefined,originalName:document.original_name,mimeType:document.mime_type,sizeBytes:Number(document.size_bytes),uploadedBy:document.uploaded_by||undefined,createdAt:document.created_at,downloadUrl:document.download_url})),
+          sessions:(source?.sessions||[]).map((session:any)=>{
+            let ids:string[]=[];
+            let report:GlobalProjectSessionReport={...emptyGlobalProjectSessionReport};
+            try{ids=JSON.parse(session.participant_ids||"[]")}catch{}
+            try{report=typeof session.report==="string"?{...emptyGlobalProjectSessionReport,...JSON.parse(session.report)}:{...emptyGlobalProjectSessionReport,...session.report}}catch{}
+            return {id:session.id,title:session.title,objective:session.objective,scheduledAt:session.scheduled_at,status:session.status,sessionType:session.session_type==="milestone"?"milestone":"session",participantIds:ids,report,reportStatus:session.report_status||"draft",reportAuthorId:session.report_author_id||undefined,reportSubmittedAt:session.report_submitted_at||undefined,reportValidatedBy:session.report_validated_by||undefined,reportValidatedAt:session.report_validated_at||undefined,documents:(session.documents||[]).map((document:any)=>({id:document.id,originalName:document.original_name,mimeType:document.mime_type,sizeBytes:Number(document.size_bytes),uploadedBy:document.uploaded_by||undefined,createdAt:document.created_at,downloadUrl:document.download_url}))};
+          }),
+          timeEntries:(source?.time_entries||[]).map((entry:any)=>({id:entry.id,sessionId:entry.session_id||undefined,taskId:entry.task_id||undefined,subject:entry.subject,personId:entry.person_id,personName:entry.person_name,minutes:Number(entry.minutes),startedAt:entry.started_at,endedAt:entry.ended_at})),
+          notes:(source?.notes||[]).map((note:any)=>({id:note.id,projectId:project.id,projectTitle:project.title,title:note.title,subject:note.subject,description:note.description,authorUserId:note.author_user_id,authorName:note.author_name||"Utilisateur retiré",createdAt:note.created_at,status:note.status||"todo"})),
+        };
       }));
       let typography:GlobalTypography={...defaultGlobalTypography,...data.globalTypography};
       if(["localhost","127.0.0.1","::1"].includes(window.location.hostname)){
@@ -6261,6 +6830,8 @@ export default function Home() {
         ],
         milestones:[],
         taskSubjects:[],
+        folders:[],
+        documents:[],
         notes:[],
         tasks:[],
       },...projects]);
@@ -6390,12 +6961,38 @@ export default function Home() {
     }
     return Boolean(await runAction(`/api/v1/global-projects/${projectId}/tasks/${taskId}`,{method:"DELETE"},"Tâche supprimée."));
   };
-  const moveGlobalTask:MvpSharedProps["onMoveGlobalTask"]=async(projectId,taskId,subject)=>{
+  const moveGlobalTask:MvpSharedProps["onMoveGlobalTask"]=async(projectId,taskId,targetProjectId,targetSubjectId)=>{
     if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
-      setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id!==projectId?project:{...project,tasks:project.tasks.map(task=>task.id===taskId?{...task,subject,activity:[...task.activity,{id:`SIM-GEVENT-${Date.now()}`,eventType:"moved",summary:`Tâche déplacée vers « ${subject} ».`,actorName:currentUser!.name,createdAt:new Date().toISOString()}]}:task)}));
+      const source=localDemoGlobalProjects.find(project=>project.id===projectId),target=localDemoGlobalProjects.find(project=>project.id===targetProjectId);
+      const task=source?.tasks.find(item=>item.id===taskId),subject=target?.taskSubjects.find(item=>item.id===targetSubjectId);
+      if(!source||!target||!task||!subject)return false;
+      const moved={...task,subject:subject.name,activity:[...task.activity,{id:`SIM-GEVENT-${Date.now()}`,eventType:"moved",summary:`Tâche déplacée vers « ${target.title} · ${subject.name} ».`,actorName:currentUser!.name,createdAt:new Date().toISOString()}]};
+      setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id===source.id&&project.id===target.id?{...project,tasks:project.tasks.map(item=>item.id===taskId?moved:item)}:project.id===source.id?{...project,tasks:project.tasks.filter(item=>item.id!==taskId),documents:(project.documents||[]).filter(document=>document.sourceKind!=="task"||document.sourceId!==taskId)}:project.id===target.id?{...project,tasks:[...project.tasks,moved]}:project));
       setActionSuccess(true);setActionMessage("Simulation locale : tâche déplacée.");return true;
     }
-    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/tasks/${taskId}/move`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({subject})},"Tâche déplacée."));
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/tasks/${taskId}/move`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({targetProjectId,targetSubjectId})},"Tâche déplacée."));
+  };
+  const moveGlobalTaskSubject:MvpSharedProps["onMoveGlobalTaskSubject"]=async(projectId,subjectId,targetProjectId)=>{
+    if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
+      const source=localDemoGlobalProjects.find(project=>project.id===projectId),target=localDemoGlobalProjects.find(project=>project.id===targetProjectId);
+      const subject=source?.taskSubjects.find(item=>item.id===subjectId);
+      if(!source||!target||!subject)return false;
+      const existing=target.taskSubjects.find(item=>item.name.toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr"));
+      const targetSubject=existing||{...subject};
+      const movedTasks=source.tasks.filter(task=>task.subject.toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr")).map(task=>({...task,subject:targetSubject.name,activity:[...task.activity,{id:`SIM-GEVENT-${Date.now()}-${task.id}`,eventType:"moved",summary:`Sujet « ${subject.name} » déplacé vers « ${target.title} ».`,actorName:currentUser!.name,createdAt:new Date().toISOString()}]}));
+      setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id===source.id?{...project,taskSubjects:project.taskSubjects.filter(item=>item.id!==subjectId),tasks:project.tasks.filter(task=>task.subject.toLocaleLowerCase("fr")!==subject.name.toLocaleLowerCase("fr")),documents:(project.documents||[]).filter(document=>document.sourceKind!=="task"||!source.tasks.some(task=>task.subject.toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr")&&task.id===document.sourceId))}:project.id===target.id?{...project,taskSubjects:existing?project.taskSubjects:[...project.taskSubjects,targetSubject],tasks:[...project.tasks,...movedTasks]}:project));
+      setActionSuccess(true);setActionMessage("Simulation locale : sujet et tâches déplacés.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/task-subjects/${subjectId}/move`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({targetProjectId})},"Sujet et tâches déplacés."));
+  };
+  const deleteGlobalTaskSubject:MvpSharedProps["onDeleteGlobalTaskSubject"]=async(projectId,subjectId)=>{
+    if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
+      const project=localDemoGlobalProjects.find(item=>item.id===projectId),subject=project?.taskSubjects.find(item=>item.id===subjectId);
+      if(!project||!subject||project.tasks.some(task=>task.subject.toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr")))return false;
+      setLocalDemoGlobalProjects(projects=>projects.map(item=>item.id!==projectId?item:{...item,taskSubjects:item.taskSubjects.filter(value=>value.id!==subjectId)}));
+      setActionSuccess(true);setActionMessage("Simulation locale : sujet supprimé.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/task-subjects/${subjectId}`,{method:"DELETE"},"Sujet supprimé."));
   };
   const updateGlobalNote:MvpSharedProps["onUpdateGlobalNote"]=async(projectId,noteId,status)=>{
     if(canUseLocalEditor&&(!projectId||projectId.startsWith("SIM-GLOBAL-"))){
@@ -6405,6 +7002,80 @@ export default function Home() {
       return true;
     }
     return Boolean(await runAction(`/api/v1/global-notes/${noteId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status})},"État de la note mis à jour."));
+  };
+  const moveGlobalNote:MvpSharedProps["onMoveGlobalNote"]=async(projectId,noteId,targetProjectId)=>{
+    if(canUseLocalEditor&&(!projectId||projectId.startsWith("SIM-GLOBAL-"))){
+      const source=projectId?localDemoGlobalProjects.find(project=>project.id===projectId):undefined;
+      const target=targetProjectId?localDemoGlobalProjects.find(project=>project.id===targetProjectId):undefined;
+      const note=source?.notes?.find(item=>item.id===noteId)||localDemoGlobalNotes.find(item=>item.id===noteId);
+      if(!note||(targetProjectId&&!target))return false;
+      const moved={...note,projectId:target?.id,projectTitle:target?.title};
+      if(source)setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id===source.id?{...project,notes:(project.notes||[]).filter(item=>item.id!==noteId)}:project));
+      else setLocalDemoGlobalNotes(notes=>notes.filter(item=>item.id!==noteId));
+      if(target)setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id===target.id?{...project,notes:[...(project.notes||[]),moved]}:project));
+      else setLocalDemoGlobalNotes(notes=>[moved,...notes]);
+      setActionSuccess(true);setActionMessage("Simulation locale : note déplacée.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-notes/${noteId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({targetProjectId:targetProjectId??null})},"Note déplacée."));
+  };
+  const deleteGlobalNote:MvpSharedProps["onDeleteGlobalNote"]=async(projectId,noteId)=>{
+    if(canUseLocalEditor&&(!projectId||projectId.startsWith("SIM-GLOBAL-"))){
+      if(projectId)setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id!==projectId?project:{...project,notes:(project.notes||[]).filter(note=>note.id!==noteId)}));
+      else setLocalDemoGlobalNotes(notes=>notes.filter(note=>note.id!==noteId));
+      setActionSuccess(true);setActionMessage("Simulation locale : note supprimée.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-notes/${noteId}`,{method:"DELETE"},"Note supprimée."));
+  };
+  const createGlobalFolder:MvpSharedProps["onCreateGlobalFolder"]=async(projectId,parentId,name)=>{
+    if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
+      setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id!==projectId?project:{...project,folders:[...(project.folders||[]),{id:createLocalSimulationId("SIM-GFOLDER"),projectId,parentId,name,createdAt:new Date().toISOString()}]}));
+      setActionSuccess(true);setActionMessage("Simulation locale : dossier créé.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/folders`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name,parentId})},"Dossier créé."));
+  };
+  const renameGlobalFolder:MvpSharedProps["onRenameGlobalFolder"]=async(projectId,folderId,name)=>{
+    if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
+      setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id!==projectId?project:{...project,folders:(project.folders||[]).map(folder=>folder.id===folderId?{...folder,name}:folder)}));
+      setActionSuccess(true);setActionMessage("Simulation locale : dossier renommé.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/folders/${folderId}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({name})},"Dossier renommé."));
+  };
+  const deleteGlobalFolder:MvpSharedProps["onDeleteGlobalFolder"]=async(projectId,folderId)=>{
+    if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
+      const project=localDemoGlobalProjects.find(item=>item.id===projectId),folder=project?.folders?.find(item=>item.id===folderId);
+      if(!project||!folder||(project.folders||[]).some(item=>item.parentId===folderId)||(project.documents||[]).some(document=>document.folderId===folderId))return false;
+      setLocalDemoGlobalProjects(projects=>projects.map(item=>item.id!==projectId?item:{...item,folders:(item.folders||[]).filter(value=>value.id!==folderId)}));
+      setActionSuccess(true);setActionMessage("Simulation locale : dossier supprimé.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/folders/${folderId}`,{method:"DELETE"},"Dossier supprimé."));
+  };
+  const uploadGlobalDocument:MvpSharedProps["onUploadGlobalDocument"]=async(projectId,folderId,file)=>{
+    if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
+      const project=localDemoGlobalProjects.find(item=>item.id===projectId);if(!project)return false;
+      const document:GlobalProjectDocument={id:createLocalSimulationId("SIM-GDOC"),projectId,folderId,sourceKind:"project",originalName:file.name,mimeType:file.type||"application/octet-stream",sizeBytes:file.size,uploadedBy:currentUser!.name,createdAt:new Date().toISOString(),downloadUrl:URL.createObjectURL(file)};
+      setLocalDemoGlobalProjects(projects=>projects.map(item=>item.id!==projectId?item:{...item,documents:[...(item.documents||[]),document]}));
+      setActionSuccess(true);setActionMessage("Simulation locale : document ajouté.");return true;
+    }
+    const form=new FormData();form.set("file",file);if(folderId)form.set("folderId",folderId);
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/documents`,{method:"POST",body:form},"Document importé."));
+  };
+  const moveGlobalDocument:MvpSharedProps["onMoveGlobalDocument"]=async(projectId,documentId,targetProjectId,targetFolderId)=>{
+    if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
+      const source=localDemoGlobalProjects.find(project=>project.id===projectId),target=localDemoGlobalProjects.find(project=>project.id===targetProjectId);
+      const document=source?.documents?.find(item=>item.id===documentId);
+      if(!source||!target||!document)return false;
+      const moved={...document,projectId:targetProjectId,folderId:targetFolderId};
+      setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id===source.id?{...project,documents:(project.documents||[]).filter(item=>item.id!==documentId),tasks:project.tasks.map(task=>({...task,documents:task.documents.filter(item=>item.id!==documentId)})),sessions:(project.sessions||[]).map(session=>({...session,documents:(session.documents||[]).filter(item=>item.id!==documentId)}))}:project.id===target.id?{...project,documents:[...(project.documents||[]),moved]}:project));
+      setActionSuccess(true);setActionMessage("Simulation locale : document déplacé.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/documents/${documentId}/move`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({targetProjectId,targetFolderId})},"Document déplacé."));
+  };
+  const deleteGlobalDocument:MvpSharedProps["onDeleteGlobalDocument"]=async(projectId,documentId)=>{
+    if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
+      setLocalDemoGlobalProjects(projects=>projects.map(project=>project.id===projectId?{...project,documents:(project.documents||[]).filter(document=>document.id!==documentId),tasks:project.tasks.map(task=>({...task,documents:task.documents.filter(document=>document.id!==documentId)})),sessions:(project.sessions||[]).map(session=>({...session,documents:(session.documents||[]).filter(document=>document.id!==documentId)}))}:project));
+      setActionSuccess(true);setActionMessage("Simulation locale : document supprimé.");return true;
+    }
+    return Boolean(await runAction(`/api/v1/global-projects/${projectId}/documents/${documentId}`,{method:"DELETE"},"Document supprimé."));
   };
   const updateGlobalPermissions:MvpSharedProps["onUpdateGlobalPermissions"]=async(projectId,userId,canImport,canExport,canMove,canDelete,canModify)=>{
     if(canUseLocalEditor&&projectId.startsWith("SIM-GLOBAL-")){
@@ -6584,6 +7255,8 @@ export default function Home() {
     acceptedProjects,globalProjects,globalNotes:personalGlobalNotes,globalTypography,onCreateGlobalProject:createGlobalProject,onCreateGlobalExample:createGlobalExample,onInviteGlobalExampleParticipants:inviteGlobalExampleParticipants,onSaveGlobalSpecification:saveGlobalSpecification,onSetGlobalSpecificationLock:setGlobalSpecificationLock,onUpdateGlobalTypography:updateGlobalTypography,onCreateGlobalNote:createGlobalNote,onAcceptGlobalProject:acceptGlobalProject,
     onCreateGlobalMilestone:createGlobalMilestone,onCreateGlobalTask:createGlobalTask,onCreateGlobalTaskSubject:createGlobalTaskSubject,
     onClaimGlobalTask:claimGlobalTask,onUpdateGlobalTask:updateGlobalTask,onDeleteGlobalTask:deleteGlobalTask,onMoveGlobalTask:moveGlobalTask,
+    onMoveGlobalTaskSubject:moveGlobalTaskSubject,onDeleteGlobalTaskSubject:deleteGlobalTaskSubject,onMoveGlobalNote:moveGlobalNote,onDeleteGlobalNote:deleteGlobalNote,
+    onCreateGlobalFolder:createGlobalFolder,onRenameGlobalFolder:renameGlobalFolder,onDeleteGlobalFolder:deleteGlobalFolder,onUploadGlobalDocument:uploadGlobalDocument,onMoveGlobalDocument:moveGlobalDocument,onDeleteGlobalDocument:deleteGlobalDocument,
     onUpdateGlobalNote:updateGlobalNote,onUpdateGlobalPermissions:updateGlobalPermissions,
     onCreateGlobalSession:createGlobalSession,onUpdateGlobalSession:updateGlobalSession,onSaveGlobalSessionReport:saveGlobalSessionReport,onUploadGlobalSessionDocument:uploadGlobalSessionDocument,onCreateGlobalTimeEntry:createGlobalTimeEntry,onUpdateGlobalOverviewPreference:updateGlobalOverviewPreference,
     onAddGlobalTaskComment:addGlobalTaskComment,onUploadGlobalTaskDocument:uploadGlobalTaskDocument,freelancer,onUpdateFreelancer:updateFreelancer,
