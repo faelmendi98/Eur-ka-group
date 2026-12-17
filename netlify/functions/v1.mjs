@@ -111,7 +111,24 @@ function routePath(event) {
 }
 
 export function createHandler({
-  createSql = (url) => postgres(url, { max: 1, prepare: false, ssl: "require" }),
+  createSql = (url) => {
+    let pooledUrl = url;
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname.includes(".pooler.supabase.com") && parsed.port === "5432") {
+        parsed.port = "6543";
+        pooledUrl = parsed.toString();
+      }
+    } catch {}
+    return postgres(pooledUrl, {
+      max: 1,
+      prepare: false,
+      ssl: "require",
+      connect_timeout: 10,
+      idle_timeout: 20,
+      max_lifetime: 60,
+    });
+  },
   fetchImpl = fetch,
 } = {}) {
   return async function handler(event) {
