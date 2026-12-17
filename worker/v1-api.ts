@@ -230,7 +230,12 @@ async function sessionState(env: V1Env, auth: Auth) {
     project.participants=(await env.DB.prepare("SELECT gpp.user_id,u.display_name,u.email,gpp.status,gpp.invited_at,gpp.accepted_at,CASE WHEN EXISTS (SELECT 1 FROM global_roles gr WHERE gr.user_id=u.id AND gr.role='admin_eureka') THEN 'Admin Eurêka' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role IN ('admin_metier','specialiste_metier')) THEN 'Admin métier' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='mandataire') THEN 'Mandataire' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='freelance') THEN 'Freelance' ELSE 'Membre' END role FROM global_project_participants gpp JOIN users u ON u.id=gpp.user_id WHERE gpp.project_id=? ORDER BY CASE WHEN gpp.user_id=? THEN 0 ELSE 1 END,u.display_name").bind(project.id,auth.id).all()).results;
     project.specification=await env.DB.prepare("SELECT content_json,locked,locked_by,updated_at FROM global_project_specifications WHERE project_id=?").bind(project.id).first()||null;
     project.permissions=(await env.DB.prepare("SELECT user_id,can_modify,can_delete,can_import,can_export,can_move FROM global_project_permissions WHERE project_id=?").bind(project.id).all()).results;
-    project.sessions=(await env.DB.prepare("SELECT id,title,objective,scheduled_at,status,session_type,participant_ids,created_at FROM global_project_sessions WHERE project_id=? ORDER BY scheduled_at,id").bind(project.id).all()).results;
+    project.sessions=(await env.DB.prepare("SELECT id,title,objective,scheduled_at,status,session_type,participant_ids,report_json,report_status,report_author_id,report_submitted_at,report_validated_by,report_validated_at,created_at FROM global_project_sessions WHERE project_id=? ORDER BY scheduled_at,id").bind(project.id).all<Record<string,unknown>>()).results;
+    for(const session of project.sessions as Record<string,unknown>[]){
+      try{session.report=typeof session.report_json==="string"?JSON.parse(session.report_json):session.report_json||{}}catch{session.report={}}
+      delete session.report_json;
+      session.documents=(await env.DB.prepare("SELECT d.id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_session_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.session_id=? ORDER BY d.created_at,d.id").bind(session.id).all<Record<string,unknown>>()).results.map(document=>({...document,download_url:`/api/v1/global-project-session-documents/${document.id}/download`}));
+    }
     project.time_entries=(await env.DB.prepare("SELECT te.id,te.session_id,te.task_id,te.subject,te.person_id,u.display_name person_name,te.minutes,te.started_at,te.ended_at FROM global_project_time_entries te JOIN users u ON u.id=te.person_id WHERE te.project_id=? ORDER BY te.started_at,te.id").bind(project.id).all()).results;
     const preferences=await env.DB.prepare("SELECT widget_order FROM global_project_overview_preferences WHERE project_id=? AND user_id=?").bind(project.id,auth.id).first<{widget_order:string}>();
     project.overview_preferences=preferences?preferences.widget_order:"";
@@ -681,6 +686,22 @@ async function handleGlobalTaskDocument(request:Request,env:V1Env,auth:Auth,docu
   return new Response(object.body,{headers});
 }
 
+async function handleGlobalSessionDocument(request:Request,env:V1Env,auth:Auth,documentId?:string,action?:string){
+  if(request.method!=="GET"||!documentId||action!=="download")return fail("Méthode non autorisée.",405);
+  const document=await env.DB.prepare("SELECT * FROM global_project_session_documents WHERE id=?").bind(documentId).first<Record<string,unknown>>();
+  if(!document||!await globalProjectContributor(env,auth,String(document.project_id)))return fail("Document introuvable ou inaccessible.",404);
+  if(!await globalProjectDocumentPermission(env,auth,String(document.project_id),"export"))return fail("Vous ne disposez pas du droit d’exportation.",403,"permission_export_required");
+  const object=await env.BUCKET.get(String(document.storage_key));
+  if(!object)return fail("Document introuvable.",404,"missing_object");
+  const headers=new Headers();
+  headers.set("content-type",String(document.mime_type));
+  headers.set("content-length",String(document.size_bytes));
+  headers.set("content-disposition",`attachment; filename*=UTF-8''${encodeURIComponent(String(document.original_name))}`);
+  headers.set("cache-control","private, no-store");
+  headers.set("x-content-type-options","nosniff");
+  return new Response(object.body,{headers});
+}
+
 async function handleGlobalTypography(request:Request,env:V1Env,auth:Auth){
   if(request.method==="GET"){
     const row=await env.DB.prepare("SELECT value_json FROM global_typography_settings WHERE setting_key='sitewide'").first<{value_json:unknown}>();
@@ -819,7 +840,7 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
   if(projectId&&action==="sessions"){
     const project=await globalProjectContributor(env,auth,projectId);
     if(!project)return fail("Projet introuvable ou inaccessible.",404);
-    if(request.method==="POST"){
+    if(request.method==="POST"&&!taskId){
       if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
       const input=await body(request);
       const title=cleanText(input?.title,160);
@@ -838,20 +859,89 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
       await env.DB.prepare("INSERT INTO global_project_sessions (id,project_id,title,objective,scheduled_at,status,session_type,participant_ids,created_by) VALUES (?,?,?,?,?,?,?,?,?)").bind(sessionId,projectId,title,objective,scheduledAt,"planned",sessionType,JSON.stringify(participantIds),auth.id).run();
       return reply({id:sessionId,title,objective,scheduled_at:scheduledAt,status:"planned",session_type:sessionType,participant_ids:participantIds},201);
     }
+    if(taskId&&taskAction==="report"&&request.method==="PATCH"){
+      if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      const session=await env.DB.prepare("SELECT id,report_status FROM global_project_sessions WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;report_status:string}>();
+      if(!session)return fail("Séance introuvable.",404);
+      const input=await body(request);
+      const status=cleanText(input?.status,20);
+      const projectAdmin=auth.globalAdmin||project.created_by===auth.id;
+      if(status==="validated"){
+        if(!projectAdmin)return fail("Seul le responsable du projet peut valider le procès-verbal.",403,"project_admin_required");
+        if(session.report_status!=="submitted")return fail("Soumettez d’abord le procès-verbal à validation.",409,"report_not_submitted");
+        const validatedAt=now();
+        await env.DB.prepare("UPDATE global_project_sessions SET report_status='validated',report_validated_by=?,report_validated_at=? WHERE id=? AND project_id=?").bind(auth.id,validatedAt,taskId,projectId).run();
+        return reply({id:taskId,status:"validated",validated_by:auth.id,validated_at:validatedAt});
+      }
+      if(status!=="draft"&&status!=="submitted")return fail("État du procès-verbal invalide.",400,"invalid_report_status");
+      if(!await globalProjectPermission(env,auth,projectId,"modify"))return fail("Vous ne disposez pas du droit de modification sur ce projet.",403,"permission_modify_required");
+      if(session.report_status==="validated")return fail("Le procès-verbal validé est verrouillé.",409,"report_locked");
+      if(session.report_status==="submitted")return fail("Le procès-verbal est en attente de validation.",409,"report_submitted");
+      const inputReport=input?.report;
+      if(!inputReport||typeof inputReport!=="object"||Array.isArray(inputReport))return fail("Contenu du procès-verbal invalide.",400,"invalid_report");
+      const fields=["objectives","subjects","conclusion","decisions","actions","openPoints","nextStep"] as const;
+      const report:Record<string,string>={};
+      for(const field of fields){
+        const value=(inputReport as Record<string,unknown>)[field];
+        if(value!==undefined&&typeof value!=="string")return fail("Les champs du procès-verbal doivent être du texte.",400,"invalid_report");
+        if(typeof value==="string"&&value.length>4000)return fail("Un champ du procès-verbal dépasse 4 000 caractères.",400,"invalid_report");
+        report[field]=typeof value==="string"?value.trim():"";
+      }
+      const submittedAt=status==="submitted"?now():null;
+      await env.DB.prepare("UPDATE global_project_sessions SET report_json=?,report_status=?,report_author_id=?,report_submitted_at=?,report_validated_by=NULL,report_validated_at=NULL WHERE id=? AND project_id=?").bind(JSON.stringify(report),status,auth.id,submittedAt,taskId,projectId).run();
+      return reply({id:taskId,report,status,author_id:auth.id,submitted_at:submittedAt});
+    }
+    if(taskId&&taskAction==="documents"&&request.method==="POST"){
+      if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      if(!await globalProjectDocumentPermission(env,auth,projectId,"import"))return fail("Vous ne disposez pas du droit d’importation.",403,"permission_import_required");
+      const session=await env.DB.prepare("SELECT id,title FROM global_project_sessions WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;title:string}>();
+      if(!session)return fail("Séance introuvable.",404);
+      const form=await request.formData();
+      const file=form.get("file");
+      if(!(file instanceof File))return fail("Le document est obligatoire.",400,"document_required");
+      if(file.size===0||file.size>maxUploadBytes)return fail("Le fichier doit être compris entre 1 octet et 20 Mo.",413,"file_size");
+      const original=file.name.replace(/[\\/\0]/g,"_").slice(0,180);
+      const extension=(original.split(".").pop()||"").toLowerCase();
+      if(!allowedExtensions.has(extension))return fail("Ce format de fichier n’est pas autorisé.",415,"file_type");
+      const documentId=id("gsessdoc");
+      const key=`global-projects/${projectId}/sessions/${taskId}/${documentId}`;
+      await env.BUCKET.put(key,await file.arrayBuffer(),{httpMetadata:{contentType:file.type||"application/octet-stream"},customMetadata:{originalName:original,documentId}});
+      try{
+        await env.DB.prepare("INSERT INTO global_project_session_documents (id,project_id,session_id,uploaded_by,original_name,storage_key,mime_type,size_bytes) VALUES (?,?,?,?,?,?,?,?)").bind(documentId,projectId,taskId,auth.id,original,key,file.type||"application/octet-stream",file.size).run();
+      }catch(error){
+        await env.BUCKET.delete(key);
+        throw error;
+      }
+      return reply({id:documentId,original_name:original,download_url:`/api/v1/global-project-session-documents/${documentId}/download`},201);
+    }
+    if(taskId&&!taskAction&&request.method==="PATCH"){
+      if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      if(!await globalProjectPermission(env,auth,projectId,"modify"))return fail("Vous ne disposez pas du droit de modification sur ce projet.",403,"permission_modify_required");
+      const session=await env.DB.prepare("SELECT id FROM global_project_sessions WHERE id=? AND project_id=?").bind(taskId,projectId).first();
+      if(!session)return fail("Séance introuvable.",404);
+      const input=await body(request);
+      const status=cleanText(input?.status,20);
+      if(!["planned","held","cancelled"].includes(status))return fail("Statut de séance invalide.",400,"invalid_session_status");
+      await env.DB.prepare("UPDATE global_project_sessions SET status=?,updated_at=? WHERE id=? AND project_id=?").bind(status,now(),taskId,projectId).run();
+      return reply({id:taskId,status});
+    }
   }
   if(projectId&&action==="time-entries"){
     const project=await globalProjectContributor(env,auth,projectId);
     if(!project)return fail("Projet introuvable ou inaccessible.",404);
     if(request.method==="POST"){
       const input=await body(request);
-      const minutes=Number(input?.minutes);
       const subject=cleanText(input?.subject,120);
       const startedAt=cleanText(input?.startedAt,40);
       const endedAt=cleanText(input?.endedAt,40);
       const sessionId=cleanText(input?.sessionId,80)||null;
       const taskId=cleanText(input?.taskId,80)||null;
-      if(!subject||!startedAt||!endedAt||!Number.isFinite(minutes)||minutes<=0)return fail("Temps de travail invalide.",400,"invalid_time_entry");
-      if(!Number.isFinite(new Date(startedAt).getTime())||!Number.isFinite(new Date(endedAt).getTime()))return fail("Période de travail invalide.",400,"invalid_time_period");
+      if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      if(!subject||!startedAt||!endedAt)return fail("Temps de travail invalide.",400,"invalid_time_entry");
+      const startTime=new Date(startedAt).getTime();
+      const endTime=new Date(endedAt).getTime();
+      if(!Number.isFinite(startTime)||!Number.isFinite(endTime)||endTime<=startTime||endTime-startTime>24*60*60*1000)return fail("La période doit être valide et ne pas dépasser 24 heures.",400,"invalid_time_period");
+      const minutes=Math.max(1,Math.round((endTime-startTime)/60000));
       if(sessionId){
         const session=await env.DB.prepare("SELECT id FROM global_project_sessions WHERE id=? AND project_id=?").bind(sessionId,projectId).first();
         if(!session)return fail("Séance introuvable.",404);
@@ -1248,6 +1338,7 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="global-notes")return createGlobalProjectNote(request,env,auth);
     if(parts[0]==="global-projects")return handleGlobalProjects(request,env,auth,parts[1],parts[2],parts[3],parts[4]);
     if(parts[0]==="global-project-task-documents")return handleGlobalTaskDocument(request,env,auth,parts[1],parts[2]);
+    if(parts[0]==="global-project-session-documents")return handleGlobalSessionDocument(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="missions"&&parts[1]&&parts[2]==="applications")return handleApplication(request,env,auth,parts[1]);
     if(parts[0]==="missions"&&parts[1]&&parts[2]==="assign")return handleAssignment(request,env,auth,parts[1]);
     if(parts[0]==="projects"&&parts[1]&&parts[2]==="milestones")return handleMilestones(request,env,auth,parts[1]);
