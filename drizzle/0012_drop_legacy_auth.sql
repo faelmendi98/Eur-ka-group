@@ -1,0 +1,3 @@
+-- The production authentication source is Supabase Auth.
+-- Legacy D1 credentials and session tables are retained only for rollback compatibility.
+-- This migration is intentionally a no-op until the existing D1 deployment is explicitly retired.
