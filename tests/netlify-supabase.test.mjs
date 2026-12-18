@@ -49,6 +49,9 @@ function mockDatabase() {
     if (statement.includes("FROM public.users WHERE id=$1")) {
       return [{ id: "user-2", email: "obsolete@example.test", supabase_auth_id: "auth-user-2" }];
     }
+    if (statement.includes("JOIN public.membership_requests m ON m.id=d.membership_request_id")) {
+      return [{ storage_key: "trades/trade-1/workflow/adhesion/doc-1" }];
+    }
     if (statement.includes("FROM public.global_roles") && statement.includes("COUNT(*)")) {
       return [{ count: 2 }];
     }
@@ -231,6 +234,12 @@ test("Admin Eurêka deletes a Supabase-backed account", async () => {
   assert.equal(JSON.parse(result.body).deleted, true);
   assert.ok(upstreamRequests.some(({ url, init }) =>
     String(url).includes("/auth/v1/admin/users/auth-user-2") && init?.method === "DELETE"));
+  assert.ok(upstreamRequests.some(({ url, init }) =>
+    String(url).includes("/storage/v1/object/eureka-documents")
+      && init?.method === "DELETE"
+      && JSON.parse(init.body).prefixes.includes("trades/trade-1/workflow/adhesion/doc-1")));
+  assert.ok(database.calls.some(({ query }) =>
+    query.includes("owner_user_id=$1 AND membership_request_id IS NULL")));
   assert.ok(database.calls.some(({ query, values }) =>
     query.includes("DELETE FROM public.users") && values?.includes("user-2")));
 });

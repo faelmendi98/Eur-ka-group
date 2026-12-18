@@ -560,7 +560,7 @@ export function createHandler({
           ["projets globaux créés", "SELECT COUNT(*)::int AS count FROM public.global_projects WHERE created_by=$1", [userId]],
           ["participations à des projets", "SELECT COUNT(*)::int AS count FROM public.global_project_participants WHERE user_id=$1", [userId]],
           ["devis créés", "SELECT COUNT(*)::int AS count FROM public.quotes WHERE created_by=$1", [userId]],
-          ["documents", "SELECT COUNT(*)::int AS count FROM public.documents WHERE owner_user_id=$1", [userId]],
+          ["documents", "SELECT COUNT(*)::int AS count FROM public.documents WHERE owner_user_id=$1 AND membership_request_id IS NULL", [userId]],
           ["notifications", "SELECT COUNT(*)::int AS count FROM public.notifications WHERE user_id=$1", [userId]],
           ["demandes de compte", "SELECT COUNT(*)::int AS count FROM public.account_requests WHERE user_id=$1", [userId]],
         ];
@@ -572,6 +572,26 @@ export function createHandler({
         }
         if (blockers.length) {
           return fail(409, `Impossible de supprimer cet utilisateur : ${blockers.map(item => `${item.count} ${item.label}`).join(", ")}.`, "user_has_dependencies");
+        }
+
+        const pendingDocuments = await sql.unsafe(
+          "SELECT d.storage_key FROM public.documents d JOIN public.membership_requests m ON m.id=d.membership_request_id WHERE m.user_id=$1",
+          [userId],
+        );
+        const storageKeys = pendingDocuments.map((document) => document.storage_key).filter(Boolean);
+        if (storageKeys.length) {
+          const storageDelete = await fetchImpl(new URL("/storage/v1/object/eureka-documents", baseUrl), {
+            method: "DELETE",
+            headers: {
+              apikey: serviceKey,
+              authorization: `Bearer ${serviceKey}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ prefixes: storageKeys }),
+          });
+          if (!storageDelete.ok) {
+            return fail(502, "Le document d’adhésion n’a pas pu être supprimé du stockage.", "storage_delete_failed");
+          }
         }
 
         await sql.begin(async (transaction) => {

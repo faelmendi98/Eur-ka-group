@@ -6816,7 +6816,7 @@ export default function Home() {
     }catch(error){setCurrentUser(null);setAccessStatus("error");setActionMessage(error instanceof Error?error.message:"Impossible de charger la plateforme.")}
   },[]);
   useEffect(()=>{void loadSession()},[loadSession]);
-  const runAction=async(path:string,options:RequestInit,successMessage?:string)=>{setActionMessage("");setActionSuccess(false);if(localDevelopment){setActionMessage("Aucune modification enregistrée : l’application locale est en lecture seule pour protéger les données en ligne.");return null}const response=await fetch(path,options);const result=await response.json().catch(()=>({error:"Réponse invalide"}));if(!response.ok){setActionMessage(result.error||"Action impossible.");return null}await loadSession();if(successMessage){setActionSuccess(true);setActionMessage(successMessage)}return result};
+  const runAction=async(path:string,options:RequestInit,successMessage?:string)=>{setActionMessage("");setActionSuccess(false);const response=await fetch(path,options);const result=await response.json().catch(()=>({error:"Réponse invalide"}));if(!response.ok){setActionMessage(result.error||"Action impossible.");return null}await loadSession();if(successMessage){setActionSuccess(true);setActionMessage(successMessage)}return result};
   const createGlobalProject:MvpSharedProps["onCreateGlobalProject"]=async(title,summary,participantIds)=>{
     if(canUseLocalEditor){
       const selectedUsers=[...users,...simulatedGlobalUsers].filter((user,index,all)=>participantIds.includes(user.id)&&all.findIndex(candidate=>candidate.id===user.id)===index);
