@@ -13,7 +13,7 @@ targetPort = 8889
 port = 8888
 
 [context.dev.environment]
-EUREKA_LOCAL_READ_ONLY = "true"
+EUREKA_LOCAL_READ_ONLY = "false"
 NEXT_PUBLIC_PRODUCTION_SITE_URL = "https://magical-cascaron-8716ed.netlify.app"
 
 [[redirects]]
