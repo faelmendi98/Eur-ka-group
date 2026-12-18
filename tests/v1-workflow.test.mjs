@@ -12,8 +12,8 @@ class Statement {
   async run(){const result=this.db.prepare(this.sql).run(...this.values);return {meta:{changes:Number(result.changes)}}}
 }
 class D1 {
-  constructor(){this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
-  prepare(sql){return new Statement(this.sqlite,sql)}
+  constructor(){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
+  prepare(sql){this.queries.push(sql);return new Statement(this.sqlite,sql)}
   async batch(statements){this.sqlite.exec("BEGIN");try{const results=[];for(const statement of statements)results.push(await statement.run());this.sqlite.exec("COMMIT");return results}catch(error){this.sqlite.exec("ROLLBACK");throw error}}
 }
 class Bucket { constructor(){this.data=new Map()} async put(key,value,options){this.data.set(key,{value,options})} async get(key){const item=this.data.get(key);if(!item)return null;return {body:item.value,httpEtag:"test",writeHttpMetadata(){}}} async delete(key){this.data.delete(key)} }
@@ -184,7 +184,15 @@ test("projets globaux : invitations, accès participants et activation après to
   assert.equal(await documentDownload.text(),"contenu");
   const deniedDownload=await handleV1Api(new Request(`https://example.test/api/v1/global-project-task-documents/${upload.data.id}/download`,{headers:{cookie:outsider}}),runtime);
   assert.equal(deniedDownload.status,404);
-  const updatedGlobalProject=(await call(runtime,"GET","/session",owner)).data.globalProjects[0];
+  const sessionQueryStart=runtime.DB.queries.length;
+  const updatedSessionState=(await call(runtime,"GET","/session",owner)).data;
+  const sessionQueries=runtime.DB.queries.slice(sessionQueryStart);
+  assert.equal(sessionQueries.filter(query=>query.includes("FROM global_project_sessions WHERE project_id IN")).length,1);
+  assert.equal(sessionQueries.filter(query=>query.includes("source_kind='session' AND d.project_id IN")).length,1);
+  assert.equal(sessionQueries.filter(query=>query.includes("FROM global_project_tasks t")&&query.includes("project_id IN")).length,1);
+  assert.equal(sessionQueries.filter(query=>query.includes("source_kind='task'")&&query.includes("source_id IN")).length,1);
+  assert.equal(sessionQueries.filter(query=>query.includes("FROM global_project_task_events e")&&query.includes("task_id IN")).length,1);
+  const updatedGlobalProject=updatedSessionState.globalProjects[0];
   assert.equal(updatedGlobalProject.milestones[0].title,"Cadrage validé");
   const updatedSession=updatedGlobalProject.sessions.find(item=>item.id===session.data.id);
   assert.equal(updatedSession.status,"held");
