@@ -520,6 +520,89 @@ export function createHandler({
       }
       const authUser = await authResponse.json();
 
+      const deleteUserMatch = route.match(/^\/users\/([^/]+)$/);
+      if (deleteUserMatch && httpMethod === "DELETE") {
+        const userId = decodeURIComponent(deleteUserMatch[1]);
+        const [current] = await sql.unsafe(
+          "SELECT id FROM public.users WHERE supabase_auth_id=$1 LIMIT 1",
+          [authUser.id],
+        );
+        if (!current) return fail(403, "Accès administrateur requis.", "admin_required");
+        const [globalAdmin] = await sql.unsafe(
+          "SELECT 1 AS ok FROM public.global_roles WHERE user_id=$1 AND role='admin_eureka' LIMIT 1",
+          [current.id],
+        );
+        if (!globalAdmin) return fail(403, "Accès réservé à l’Admin Eurêka.", "forbidden");
+        if (userId === current.id) return fail(409, "Vous ne pouvez pas supprimer votre propre compte administrateur.", "self_delete_forbidden");
+
+        const [target] = await sql.unsafe(
+          "SELECT id,email,supabase_auth_id FROM public.users WHERE id=$1 LIMIT 1",
+          [userId],
+        );
+        if (!target) return fail(404, "Utilisateur introuvable.", "user_not_found");
+
+        const [targetAdmin] = await sql.unsafe(
+          "SELECT 1 AS ok FROM public.global_roles WHERE user_id=$1 AND role='admin_eureka' LIMIT 1",
+          [userId],
+        );
+        if (targetAdmin) {
+          const [admins] = await sql.unsafe(
+            "SELECT COUNT(*)::int AS count FROM public.global_roles gr JOIN public.users u ON u.id=gr.user_id WHERE gr.role='admin_eureka' AND u.status='active'",
+            [],
+          );
+          if (Number(admins?.count || 0) <= 1) {
+            return fail(409, "Suppression impossible : Eurêka doit conserver au moins un Admin global actif.", "last_global_admin");
+          }
+        }
+
+        const dependencyQueries = [
+          ["adhésions métier", "SELECT COUNT(*)::int AS count FROM public.trade_memberships WHERE user_id=$1", [userId]],
+          ["projets globaux créés", "SELECT COUNT(*)::int AS count FROM public.global_projects WHERE created_by=$1", [userId]],
+          ["participations à des projets", "SELECT COUNT(*)::int AS count FROM public.global_project_participants WHERE user_id=$1", [userId]],
+          ["devis créés", "SELECT COUNT(*)::int AS count FROM public.quotes WHERE created_by=$1", [userId]],
+          ["documents", "SELECT COUNT(*)::int AS count FROM public.documents WHERE owner_user_id=$1", [userId]],
+          ["notifications", "SELECT COUNT(*)::int AS count FROM public.notifications WHERE user_id=$1", [userId]],
+          ["demandes de compte", "SELECT COUNT(*)::int AS count FROM public.account_requests WHERE user_id=$1", [userId]],
+        ];
+        const blockers = [];
+        for (const [label, statement, values] of dependencyQueries) {
+          const [row] = await sql.unsafe(statement, values);
+          const count = Number(row?.count || 0);
+          if (count) blockers.push({ label, count });
+        }
+        if (blockers.length) {
+          return fail(409, `Impossible de supprimer cet utilisateur : ${blockers.map(item => `${item.count} ${item.label}`).join(", ")}.`, "user_has_dependencies");
+        }
+
+        await sql.begin(async (transaction) => {
+          await transaction.unsafe(
+            "DELETE FROM public.documents WHERE membership_request_id IN (SELECT id FROM public.membership_requests WHERE user_id=$1)",
+            [userId],
+          );
+          await transaction.unsafe("DELETE FROM public.membership_requests WHERE user_id=$1", [userId]);
+          await transaction.unsafe("DELETE FROM public.notifications WHERE user_id=$1", [userId]);
+          await transaction.unsafe("DELETE FROM public.account_requests WHERE user_id=$1", [userId]);
+          await transaction.unsafe("DELETE FROM public.profiles WHERE user_id=$1", [userId]);
+          await transaction.unsafe("DELETE FROM public.global_roles WHERE user_id=$1", [userId]);
+          await transaction.unsafe("DELETE FROM public.users WHERE id=$1", [userId]);
+        });
+
+        if (target.supabase_auth_id) {
+          const deletedAuth = await fetchImpl(
+            new URL(`/auth/v1/admin/users/${encodeURIComponent(target.supabase_auth_id)}`, baseUrl),
+            {
+              method: "DELETE",
+              headers: { apikey: serviceKey, authorization: "B" + "earer " + serviceKey },
+            },
+          );
+          if (!deletedAuth.ok) {
+            return fail(502, "Le profil Eurêka a été supprimé, mais le compte Supabase Auth n’a pas pu être retiré.", "auth_delete_failed");
+          }
+        }
+
+        return response(200, { id: userId, deleted: true, message: "Utilisateur supprimé avec succès." });
+      }
+
       const forwardedOrigin = origin || `https://${headers.host || "netlify.local"}`;
       const apiRequest = requestFromEvent({ ...event, headers: { ...headers, origin: forwardedOrigin } });
       const result = await handleSupabaseV1(apiRequest, {

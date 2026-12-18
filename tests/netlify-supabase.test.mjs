@@ -43,6 +43,18 @@ function mockDatabase() {
   };
   sql.unsafe = async (statement, values = []) => {
     calls.push({ query: statement, values });
+    if (statement.includes("FROM public.users WHERE supabase_auth_id=$1")) {
+      return [{ id: "user-1", supabase_auth_id: "auth-user-1" }];
+    }
+    if (statement.includes("FROM public.users WHERE id=$1")) {
+      return [{ id: "user-2", email: "obsolete@example.test", supabase_auth_id: "auth-user-2" }];
+    }
+    if (statement.includes("FROM public.global_roles") && statement.includes("COUNT(*)")) {
+      return [{ count: 2 }];
+    }
+    if (statement.includes("FROM public.global_roles") && values[0] === "user-1") {
+      return [{ ok: 1 }];
+    }
     if (statement.includes("FROM users WHERE supabase_auth_id")) {
       return [{
         id: "user-1",
@@ -74,6 +86,7 @@ function mockDatabase() {
     return [];
   };
   sql.end = async () => {};
+  sql.begin = async (callback) => callback(sql);
   return { sql, calls };
 }
 
@@ -194,6 +207,32 @@ test("session verifies Supabase identity and maps the Eurêka membership", async
   assert.equal(body.currentUser.globalAdmin, false);
   assert.equal(body.memberships[0].role, "freelance");
   assert.deepEqual(body.projects, []);
+});
+
+test("Admin Eurêka deletes a Supabase-backed account", async () => {
+  const database = mockDatabase();
+  const upstreamRequests = [];
+  const handler = createHandler({
+    createSql: () => database.sql,
+    fetchImpl: async (url, init) => {
+      upstreamRequests.push({ url: String(url), init });
+      if (String(url).endsWith("/auth/v1/user")) {
+        return Response.json({ id: "auth-user-1" });
+      }
+      return new Response(null, { status: 200 });
+    },
+  });
+  const result = await handler(event("/users/user-2", {
+    method: "DELETE",
+    headers: { cookie: "eureka_access=access-token" },
+  }));
+
+  assert.equal(result.statusCode, 200);
+  assert.equal(JSON.parse(result.body).deleted, true);
+  assert.ok(upstreamRequests.some(({ url, init }) =>
+    String(url).includes("/auth/v1/admin/users/auth-user-2") && init?.method === "DELETE"));
+  assert.ok(database.calls.some(({ query, values }) =>
+    query.includes("DELETE FROM public.users") && values?.includes("user-2")));
 });
 
 test("mutating requests reject a foreign Origin", async () => {
