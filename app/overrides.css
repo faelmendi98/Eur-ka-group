@@ -148,9 +148,9 @@ header{color:#fff}.eyebrow{color:#c59a62}h1{color:#fff}
 .global-projects-board .global-project-tasks-panel{grid-column:1/-1;min-width:0}
 .global-projects-board .global-project-tasks-panel>header{margin-bottom:16px}
 .global-projects-board .global-project-tasks-panel>header h3{margin:6px 0 0;color:#edd2a3;font:22px Georgia}
-.global-projects-board .global-project-task-subject-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}
-.global-projects-board .global-project-task-subject-card{display:flex;min-width:0;min-height:190px;flex-direction:column;align-items:flex-start;gap:12px;padding:24px;border:2px solid #805326;border-radius:15px;background:linear-gradient(145deg,#5b3519,#432615);color:#edd2a3;text-align:left;box-shadow:0 8px 18px rgba(21,9,3,.18);transition:border-color .15s,transform .15s,box-shadow .15s;cursor:pointer}
-.global-projects-board .global-project-task-subject-card:hover{transform:translateY(-2px);border-color:#d09a48;box-shadow:0 12px 23px rgba(21,9,3,.3)}
+.global-projects-board .global-project-task-subject-grid,.trade-workspace.trade-workspace .mvp-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:16px}
+.global-projects-board .global-project-task-subject-card,.trade-workspace .global-project-task-subject-card{display:flex;min-width:0;min-height:190px;flex-direction:column;align-items:flex-start;gap:12px;padding:24px;border:2px solid #805326;border-radius:15px;background:linear-gradient(145deg,#5b3519,#432615);color:#edd2a3;text-align:left;box-shadow:0 8px 18px rgba(21,9,3,.18);transition:border-color .15s,transform .15s,box-shadow .15s;cursor:pointer}
+.global-projects-board .global-project-task-subject-card:hover,.trade-workspace .global-project-task-subject-card:hover{transform:translateY(-2px);border-color:#d09a48;box-shadow:0 12px 23px rgba(21,9,3,.3)}
 .global-projects-board .global-project-task-subject-card>span{color:#c79750;font-size:8px;letter-spacing:1.2px}
 .global-projects-board .global-project-task-subject-card>strong{color:#edd2a3;font:26px Georgia;line-height:1.25;overflow-wrap:anywhere}
 .global-projects-board .global-project-task-subject-card>small{color:#c9b08d;font-size:10px}
@@ -421,7 +421,7 @@ select option{background:#80512d;color:#efd39f}
 .global-project-overview-next-track .session-open{width:92px;height:27px;margin-top:8px}
 .global-project-overview-task-tiles{grid-template-columns:1fr;gap:8px}
 .global-project-overview-task-tiles .global-project-task-tile{min-height:0;gap:0;padding:0;overflow:hidden;border-width:1px;background:#503018}
-.global-projects-board .global-project-task-subject-card{position:relative;min-height:185px;padding:0;overflow:hidden}
+.global-projects-board .global-project-task-subject-card,.trade-workspace .global-project-task-subject-card{position:relative;min-height:185px;padding:0;overflow:hidden}
 .global-project-task-subject-open{display:flex;width:100%;height:100%;min-height:185px;flex-direction:column;align-items:flex-start;gap:12px;padding:24px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer}
 .global-project-task-subject-open>span{color:#c79750;font-size:8px;letter-spacing:1.2px}
 .global-project-task-subject-open>strong{color:#edd2a3;font:26px Georgia;line-height:1.25;overflow-wrap:anywhere}
