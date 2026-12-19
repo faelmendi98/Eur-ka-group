@@ -1,7 +1,6 @@
 import postgres from "postgres";
 import { createSupabaseBucket, handleSupabaseV1 } from "./supabase-runtime.mjs";
 
-const cookieOptions = "Path=/; HttpOnly; Secure; SameSite=Lax";
 const accessCookie = "eureka_access";
 const refreshCookie = "eureka_refresh";
 const jsonHeaders = {
@@ -49,17 +48,27 @@ function readCookies(header = "") {
   return values;
 }
 
-function sessionCookies(accessToken, refreshToken, maxAge) {
+function cookieOptions(event) {
+  let secure = true;
+  try {
+    secure = new URL(event.rawUrl || requestOrigin(event) || "https://netlify.local").protocol === "https:";
+  } catch {}
+  return `Path=/; HttpOnly;${secure ? " Secure;" : ""} SameSite=Lax`;
+}
+
+function sessionCookies(accessToken, refreshToken, maxAge, event) {
+  const options = cookieOptions(event);
   return [
-    `${accessCookie}=${encodeURIComponent(accessToken)}; ${cookieOptions}; Max-Age=${maxAge}`,
-    `${refreshCookie}=${encodeURIComponent(refreshToken)}; ${cookieOptions}; Max-Age=2592000`,
+    `${accessCookie}=${encodeURIComponent(accessToken)}; ${options}; Max-Age=${maxAge}`,
+    `${refreshCookie}=${encodeURIComponent(refreshToken)}; ${options}; Max-Age=2592000`,
   ];
 }
 
-function clearSessionCookies() {
+function clearSessionCookies(event) {
+  const options = cookieOptions(event);
   return [
-    `${accessCookie}=; ${cookieOptions}; Max-Age=0`,
-    `${refreshCookie}=; ${cookieOptions}; Max-Age=0`,
+    `${accessCookie}=; ${options}; Max-Age=0`,
+    `${refreshCookie}=; ${options}; Max-Age=0`,
   ];
 }
 
@@ -204,6 +213,7 @@ export function createHandler({
           tokens.access_token,
           tokens.refresh_token,
           Math.max(0, Number(tokens.expires_in)),
+          event,
         ));
       }
 
@@ -218,7 +228,7 @@ export function createHandler({
             return fail(502, "Le service de déconnexion est indisponible.", "auth_service_unavailable");
           }
         }
-        return response(200, { ok: true }, clearSessionCookies());
+        return response(200, { ok: true }, clearSessionCookies(event));
       }
 
       if (route === "/auth/session" && httpMethod === "POST") {
@@ -243,7 +253,7 @@ export function createHandler({
           SET email_verified = 1, updated_at = CURRENT_TIMESTAMP
           WHERE supabase_auth_id = ${authUser.id}
         `;
-        return response(200, { ok: true }, sessionCookies(accessToken, refreshToken, Math.min(expiresIn, 86400)));
+        return response(200, { ok: true }, sessionCookies(accessToken, refreshToken, Math.min(expiresIn, 86400), event));
       }
 
       if (route === "/auth/register" && httpMethod === "POST") {
@@ -405,13 +415,13 @@ export function createHandler({
             authResponse = await fetchImpl(new URL("/auth/v1/user", baseUrl), {
               headers: { apikey: serviceKey, authorization: "B" + "earer " + accessToken },
             });
-            refreshedCookies = sessionCookies(tokens.access_token, tokens.refresh_token, Number(tokens.expires_in));
+            refreshedCookies = sessionCookies(tokens.access_token, tokens.refresh_token, Number(tokens.expires_in), event);
           } else if (refreshResponse.status >= 500) {
             return fail(502, "Le service de session est indisponible.", "auth_service_unavailable");
           }
         }
         if (!authResponse?.ok) {
-          return response(401, { error: "Session expirée.", code: "authentication_required" }, clearSessionCookies());
+          return response(401, { error: "Session expirée.", code: "authentication_required" }, clearSessionCookies(event));
         }
 
         const authUser = await authResponse.json();
@@ -507,7 +517,7 @@ export function createHandler({
           authResponse = await fetchImpl(new URL("/auth/v1/user", baseUrl), {
             headers: { apikey: serviceKey, authorization: "B" + "earer " + accessToken },
           });
-          refreshedCookies = sessionCookies(tokens.access_token, tokens.refresh_token, Number(tokens.expires_in));
+          refreshedCookies = sessionCookies(tokens.access_token, tokens.refresh_token, Number(tokens.expires_in), event);
         } else if (refreshResponse.status >= 500) {
           return fail(502, "Le service de session est indisponible.", "auth_service_unavailable");
         }
@@ -516,7 +526,7 @@ export function createHandler({
         return fail(502, "Le service de session est indisponible.", "auth_service_unavailable");
       }
       if (!authResponse?.ok) {
-        return response(401, { error: "Session expirée.", code: "authentication_required" }, clearSessionCookies());
+        return response(401, { error: "Session expirée.", code: "authentication_required" }, clearSessionCookies(event));
       }
       const authUser = await authResponse.json();
 

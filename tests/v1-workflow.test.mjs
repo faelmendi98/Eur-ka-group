@@ -77,6 +77,17 @@ test("comptes Eurêka, permissions et workflow persistant",async()=>{
   assert.equal(runtime.DB.sqlite.prepare("SELECT reserved_credits FROM trade_memberships WHERE id=?").get(freelance.membership.id).reserved_credits,30);
 });
 
+test("résumé de session charge identité et droits sans les détails des projets",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Fael Mendi","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const summary=await call(runtime,"GET","/session/summary",owner);
+  assert.equal(summary.status,200);
+  assert.equal(summary.data.currentUser.globalAdmin,true);
+  assert.equal(summary.data.currentUser.name,"Fael Mendi");
+  assert.deepEqual(summary.data.memberships,[]);
+  assert.equal(Object.hasOwn(summary.data,"globalProjects"),false);
+});
+
 test("projets globaux : invitations, accès participants et activation après tous les accords",async()=>{
   const runtime=env();
   const owner=await register(runtime,"Admin Eurêka","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});

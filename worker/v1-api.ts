@@ -204,6 +204,24 @@ async function tradeAdminUsers(env: V1Env, tradeId: string) {
   return (await env.DB.prepare("SELECT tm.user_id FROM trade_memberships tm WHERE tm.trade_id=? AND tm.role='admin_metier' AND tm.status='active'").bind(tradeId).all<{user_id:string}>()).results;
 }
 
+async function sessionSummary(env:V1Env,auth:Auth){
+  const queryRows=async<T,>(statement:string,bindings:unknown[]=[]):Promise<T[]>=>(await env.DB.prepare(statement).bind(...bindings).all<T>()).results;
+  const [ownUser,ownMemberships]=await Promise.all([
+    env.DB.prepare("SELECT eureka_email FROM users WHERE id=?").bind(auth.id).first<{eureka_email:string|null}>(),
+    memberships(env,auth.id),
+  ]);
+  const ownEurekaEmail=await ensureEurekaEmail(env,auth.id,auth.name,ownUser?.eureka_email);
+  const tradeIds=auth.globalAdmin?[]:(ownMemberships as Membership[]).map(item=>item.trade_id);
+  const [trades,pendingAdmin,membershipRequests]=await Promise.all([
+    ownMemberships.length||auth.globalAdmin
+      ?queryRows<Record<string,unknown>>(`SELECT id,name,status,created_at FROM trades WHERE ${auth.globalAdmin?"1=1":`id IN (${tradeIds.map(()=>"?").join(",")})`} AND status!='archived' ORDER BY name`,tradeIds)
+      :Promise.resolve([] as Record<string,unknown>[]),
+    auth.globalAdmin?Promise.resolve(null):env.DB.prepare("SELECT ai.id,ai.role,ai.trade_id,t.name trade_name FROM admin_invitations ai LEFT JOIN trades t ON t.id=ai.trade_id WHERE ai.email=? COLLATE NOCASE AND ai.status='pending' AND ai.role IN ('admin_eureka','admin_metier') ORDER BY ai.created_at DESC LIMIT 1").bind(auth.email).first(),
+    auth.globalAdmin||tradeIds.length?Promise.resolve([] as Record<string,unknown>[]):queryRows<Record<string,unknown>>("SELECT mr.*,u.display_name,u.email,t.name trade_name FROM membership_requests mr JOIN users u ON u.id=mr.user_id JOIN trades t ON t.id=mr.trade_id WHERE mr.user_id=? AND mr.status IN ('pending','needs_information') ORDER BY mr.created_at DESC",[auth.id]),
+  ]);
+  return {currentUser:{id:auth.id,email:auth.email,eurekaEmail:ownEurekaEmail,name:auth.name,globalAdmin:auth.globalAdmin},memberships:ownMemberships,trades,membershipRequests,pendingAdminInvitation:pendingAdmin};
+}
+
 async function sessionState(env: V1Env, auth: Auth) {
   const queryRows=async<T,>(statement:string,bindings:unknown[]=[]):Promise<T[]>=>(await env.DB.prepare(statement).bind(...bindings).all<T>()).results;
   const queryFirst=async<T,>(statement:string,bindings:unknown[]=[]):Promise<T|null>=>env.DB.prepare(statement).bind(...bindings).first<T>();
@@ -1599,7 +1617,8 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="auth"&&parts[1])return handleAuth(request,env,parts[1]);
     const authResult=await authenticate(request,env);if(authResult instanceof Response)return authResult;const auth=authResult;
     if(!sameOrigin(request)&&["POST","PATCH","PUT","DELETE"].includes(request.method))return fail("Origine de la requête refusée.",403,"csrf_rejected");
-    if(parts[0]==="session"&&request.method==="GET")return reply(await sessionState(env,auth));
+    if(parts[0]==="session"&&request.method==="GET"&&parts[1]==="summary")return reply(await sessionSummary(env,auth));
+    if(parts[0]==="session"&&request.method==="GET"&&(parts[1]==="details"||!parts[1]))return reply(await sessionState(env,auth));
     if(parts[0]==="site-settings"&&parts[1]==="typography")return handleGlobalTypography(request,env,auth);
     if(parts[0]==="example-project")return handleExampleProject(request,env,auth);
     if(parts[0]==="trades")return handleTrades(request,env,auth);
