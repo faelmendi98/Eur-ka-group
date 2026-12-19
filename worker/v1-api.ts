@@ -204,58 +204,167 @@ async function tradeAdminUsers(env: V1Env, tradeId: string) {
   return (await env.DB.prepare("SELECT tm.user_id FROM trade_memberships tm WHERE tm.trade_id=? AND tm.role='admin_metier' AND tm.status='active'").bind(tradeId).all<{user_id:string}>()).results;
 }
 
-async function sessionState(env: V1Env, auth: Auth) {
-  const ownUser=await env.DB.prepare("SELECT eureka_email FROM users WHERE id=?").bind(auth.id).first<{eureka_email:string|null}>();
+async function sessionSummary(env:V1Env,auth:Auth){
+  const queryRows=async<T,>(statement:string,bindings:unknown[]=[]):Promise<T[]>=>(await env.DB.prepare(statement).bind(...bindings).all<T>()).results;
+  const [ownUser,ownMemberships]=await Promise.all([
+    env.DB.prepare("SELECT eureka_email FROM users WHERE id=?").bind(auth.id).first<{eureka_email:string|null}>(),
+    memberships(env,auth.id),
+  ]);
   const ownEurekaEmail=await ensureEurekaEmail(env,auth.id,auth.name,ownUser?.eureka_email);
-  const ownMemberships = await memberships(env,auth.id);
+  const tradeIds=auth.globalAdmin?[]:(ownMemberships as Membership[]).map(item=>item.trade_id);
+  const [trades,pendingAdmin,membershipRequests]=await Promise.all([
+    ownMemberships.length||auth.globalAdmin
+      ?queryRows<Record<string,unknown>>(`SELECT id,name,status,created_at FROM trades WHERE ${auth.globalAdmin?"1=1":`id IN (${tradeIds.map(()=>"?").join(",")})`} AND status!='archived' ORDER BY name`,tradeIds)
+      :Promise.resolve([] as Record<string,unknown>[]),
+    auth.globalAdmin?Promise.resolve(null):env.DB.prepare("SELECT ai.id,ai.role,ai.trade_id,t.name trade_name FROM admin_invitations ai LEFT JOIN trades t ON t.id=ai.trade_id WHERE ai.email=? COLLATE NOCASE AND ai.status='pending' AND ai.role IN ('admin_eureka','admin_metier') ORDER BY ai.created_at DESC LIMIT 1").bind(auth.email).first(),
+    auth.globalAdmin||tradeIds.length?Promise.resolve([] as Record<string,unknown>[]):queryRows<Record<string,unknown>>("SELECT mr.*,u.display_name,u.email,t.name trade_name FROM membership_requests mr JOIN users u ON u.id=mr.user_id JOIN trades t ON t.id=mr.trade_id WHERE mr.user_id=? AND mr.status IN ('pending','needs_information') ORDER BY mr.created_at DESC",[auth.id]),
+  ]);
+  return {currentUser:{id:auth.id,email:auth.email,eurekaEmail:ownEurekaEmail,name:auth.name,globalAdmin:auth.globalAdmin},memberships:ownMemberships,trades,membershipRequests,pendingAdminInvitation:pendingAdmin};
+}
+
+async function sessionState(env: V1Env, auth: Auth) {
+  const queryRows=async<T,>(statement:string,bindings:unknown[]=[]):Promise<T[]>=>(await env.DB.prepare(statement).bind(...bindings).all<T>()).results;
+  const queryFirst=async<T,>(statement:string,bindings:unknown[]=[]):Promise<T|null>=>env.DB.prepare(statement).bind(...bindings).first<T>();
+  const [ownUser,ownMemberships]=await Promise.all([
+    env.DB.prepare("SELECT eureka_email FROM users WHERE id=?").bind(auth.id).first<{eureka_email:string|null}>(),
+    memberships(env,auth.id),
+  ]);
+  const ownEurekaEmail=await ensureEurekaEmail(env,auth.id,auth.name,ownUser?.eureka_email);
   const tradeIds = auth.globalAdmin ? [] : ownMemberships.map(m=>m.trade_id);
   const where = auth.globalAdmin ? "1=1" : tradeIds.length ? `id IN (${tradeIds.map(()=>"?").join(",")})` : "0=1";
-  const trades = ownMemberships.length||auth.globalAdmin ? (await env.DB.prepare(`SELECT id,name,status,created_at FROM trades WHERE ${where} AND status!='archived' ORDER BY name`).bind(...tradeIds).all()).results : (await env.DB.prepare("SELECT id,name,status,created_at FROM trades WHERE status='active' ORDER BY name").all()).results;
-  let users: unknown[] = [];
-  if (auth.globalAdmin) {
-    const identifiers=(await env.DB.prepare("SELECT id,display_name,eureka_email FROM users ORDER BY created_at").all<{id:string;display_name:string;eureka_email:string|null}>()).results;
-    await Promise.all(identifiers.map(user=>ensureEurekaEmail(env,user.id,user.display_name,user.eureka_email)));
-    users = (await env.DB.prepare("SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,COALESCE(tm.trade_id,'all-trades') trade_id,CASE WHEN gr.role='admin_eureka' THEN 'Tous les métiers' WHEN t.name IS NOT NULL THEN t.name ELSE 'Adhésion en attente' END trade_name,COALESCE(tm.role,gr.role,'pending') role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating FROM users u LEFT JOIN trade_memberships tm ON tm.user_id=u.id AND tm.status='active' LEFT JOIN trades t ON t.id=tm.trade_id LEFT JOIN global_roles gr ON gr.user_id=u.id AND gr.role='admin_eureka' ORDER BY u.display_name").all()).results;
-  } else if (tradeIds.length) {
-    users = (await env.DB.prepare(`SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,tm.trade_id,t.name trade_name,tm.role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating FROM trade_memberships tm JOIN users u ON u.id=tm.user_id JOIN trades t ON t.id=tm.trade_id WHERE tm.trade_id IN (${tradeIds.map(()=>"?").join(",")}) AND tm.status!='archived' ORDER BY u.display_name`).bind(...tradeIds).all()).results;
-  }
-  let requests = auth.globalAdmin ? [] : tradeIds.length ? (await env.DB.prepare(`SELECT mr.*,u.display_name,u.email,t.name trade_name FROM membership_requests mr JOIN users u ON u.id=mr.user_id JOIN trades t ON t.id=mr.trade_id WHERE mr.trade_id IN (${tradeIds.map(()=>"?").join(",")}) AND mr.status IN ('pending','needs_information') ORDER BY mr.created_at DESC`).bind(...tradeIds).all()).results : (await env.DB.prepare("SELECT mr.*,u.display_name,u.email,t.name trade_name FROM membership_requests mr JOIN users u ON u.id=mr.user_id JOIN trades t ON t.id=mr.trade_id WHERE mr.user_id=? AND mr.status IN ('pending','needs_information') ORDER BY mr.created_at DESC").bind(auth.id).all()).results;
-  const pendingAdmin=auth.globalAdmin?null:await env.DB.prepare("SELECT ai.id,ai.role,ai.trade_id,t.name trade_name FROM admin_invitations ai LEFT JOIN trades t ON t.id=ai.trade_id WHERE ai.email=? COLLATE NOCASE AND ai.status='pending' AND ai.role IN ('admin_eureka','admin_metier') ORDER BY ai.created_at DESC LIMIT 1").bind(auth.email).first();
-  const adminInvitations=auth.globalAdmin?(await env.DB.prepare("SELECT ai.id,ai.display_name,ai.email,CASE WHEN ai.role='specialiste_metier' THEN 'admin_metier' ELSE ai.role END role,ai.trade_id,t.name trade_name,ai.status,ai.created_at,COALESCE((SELECT u.id FROM users u WHERE ai.email IS NOT NULL AND u.email=ai.email COLLATE NOCASE LIMIT 1),(SELECT u.id FROM users u WHERE lower(trim(u.display_name))=lower(trim(ai.display_name)) AND (SELECT COUNT(*) FROM users ux WHERE lower(trim(ux.display_name))=lower(trim(ai.display_name)))=1 LIMIT 1)) account_user_id FROM admin_invitations ai LEFT JOIN trades t ON t.id=ai.trade_id WHERE ai.status IN ('pending','awaiting_email') ORDER BY ai.created_at DESC").all()).results:[];
-  const notifications = (await env.DB.prepare("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(auth.id).all()).results;
-  const globalProjects = auth.globalAdmin
-    ? (await env.DB.prepare("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.is_example=0 OR gp.created_by=? ORDER BY gp.created_at DESC").bind(auth.id).all<Record<string,unknown>>()).results
-    : (await env.DB.prepare("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.created_by=? OR EXISTS (SELECT 1 FROM global_project_participants gpp WHERE gpp.project_id=gp.id AND gpp.user_id=?) ORDER BY gp.created_at DESC").bind(auth.id,auth.id).all<Record<string,unknown>>()).results;
-  await Promise.all(globalProjects.map(async project=>{
-    project.participants=(await env.DB.prepare("SELECT gpp.user_id,u.display_name,u.email,gpp.status,gpp.invited_at,gpp.accepted_at,CASE WHEN EXISTS (SELECT 1 FROM global_roles gr WHERE gr.user_id=u.id AND gr.role='admin_eureka') THEN 'Admin Eurêka' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role IN ('admin_metier','specialiste_metier')) THEN 'Admin métier' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='mandataire') THEN 'Mandataire' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='freelance') THEN 'Freelance' ELSE 'Membre' END role FROM global_project_participants gpp JOIN users u ON u.id=gpp.user_id WHERE gpp.project_id=? ORDER BY CASE WHEN gpp.user_id=? THEN 0 ELSE 1 END,u.display_name").bind(project.id,auth.id).all()).results;
-    project.specification=await env.DB.prepare("SELECT content_json,locked,locked_by,updated_at FROM global_project_specifications WHERE project_id=?").bind(project.id).first()||null;
-    project.permissions=(await env.DB.prepare("SELECT user_id,can_modify,can_delete,can_import,can_export,can_move FROM global_project_permissions WHERE project_id=?").bind(project.id).all()).results;
-    project.sessions=(await env.DB.prepare("SELECT id,title,objective,scheduled_at,status,session_type,participant_ids,report_json,report_status,report_author_id,report_submitted_at,report_validated_by,report_validated_at,created_at FROM global_project_sessions WHERE project_id=? ORDER BY scheduled_at,id").bind(project.id).all<Record<string,unknown>>()).results;
-    for(const session of project.sessions as Record<string,unknown>[]){
+  const [trades,loadedUsers,loadedRequests,pendingAdmin,adminInvitations,notifications,globalProjects]=await Promise.all([
+    ownMemberships.length||auth.globalAdmin
+      ?queryRows<Record<string,unknown>>(`SELECT id,name,status,created_at FROM trades WHERE ${where} AND status!='archived' ORDER BY name`,tradeIds)
+      :queryRows<Record<string,unknown>>("SELECT id,name,status,created_at FROM trades WHERE status='active' ORDER BY name"),
+    (async()=>{
+      if(auth.globalAdmin){
+        const identifiers=(await env.DB.prepare("SELECT id,display_name,eureka_email FROM users ORDER BY created_at").all<{id:string;display_name:string;eureka_email:string|null}>()).results;
+        await Promise.all(identifiers.map((user:{id:string;display_name:string;eureka_email:string|null})=>ensureEurekaEmail(env,user.id,user.display_name,user.eureka_email)));
+        return (await env.DB.prepare("SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,COALESCE(tm.trade_id,'all-trades') trade_id,CASE WHEN gr.role='admin_eureka' THEN 'Tous les métiers' WHEN t.name IS NOT NULL THEN t.name ELSE 'Adhésion en attente' END trade_name,COALESCE(tm.role,gr.role,'pending') role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating FROM users u LEFT JOIN trade_memberships tm ON tm.user_id=u.id AND tm.status='active' LEFT JOIN trades t ON t.id=tm.trade_id LEFT JOIN global_roles gr ON gr.user_id=u.id AND gr.role='admin_eureka' ORDER BY u.display_name").all()).results;
+      }
+      if(tradeIds.length)return queryRows<Record<string,unknown>>(`SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,tm.trade_id,t.name trade_name,tm.role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating FROM trade_memberships tm JOIN users u ON u.id=tm.user_id JOIN trades t ON t.id=tm.trade_id WHERE tm.trade_id IN (${tradeIds.map(()=>"?").join(",")}) AND tm.status!='archived' ORDER BY u.display_name`,tradeIds);
+      return [];
+    })(),
+    auth.globalAdmin?Promise.resolve([]):tradeIds.length
+      ?queryRows<Record<string,unknown>>(`SELECT mr.*,u.display_name,u.email,t.name trade_name FROM membership_requests mr JOIN users u ON u.id=mr.user_id JOIN trades t ON t.id=mr.trade_id WHERE mr.trade_id IN (${tradeIds.map(()=>"?").join(",")}) AND mr.status IN ('pending','needs_information') ORDER BY mr.created_at DESC`,tradeIds)
+      :queryRows<Record<string,unknown>>("SELECT mr.*,u.display_name,u.email,t.name trade_name FROM membership_requests mr JOIN users u ON u.id=mr.user_id JOIN trades t ON t.id=mr.trade_id WHERE mr.user_id=? AND mr.status IN ('pending','needs_information') ORDER BY mr.created_at DESC",[auth.id]),
+    auth.globalAdmin?Promise.resolve(null):queryFirst<Record<string,unknown>>("SELECT ai.id,ai.role,ai.trade_id,t.name trade_name FROM admin_invitations ai LEFT JOIN trades t ON t.id=ai.trade_id WHERE ai.email=? COLLATE NOCASE AND ai.status='pending' AND ai.role IN ('admin_eureka','admin_metier') ORDER BY ai.created_at DESC LIMIT 1",[auth.email]),
+    auth.globalAdmin
+      ?queryRows<Record<string,unknown>>("SELECT ai.id,ai.display_name,ai.email,CASE WHEN ai.role='specialiste_metier' THEN 'admin_metier' ELSE ai.role END role,ai.trade_id,t.name trade_name,ai.status,ai.created_at,COALESCE((SELECT u.id FROM users u WHERE ai.email IS NOT NULL AND u.email=ai.email COLLATE NOCASE LIMIT 1),(SELECT u.id FROM users u WHERE lower(trim(u.display_name))=lower(trim(ai.display_name)) AND (SELECT COUNT(*) FROM users ux WHERE lower(trim(ux.display_name))=lower(trim(ai.display_name)))=1 LIMIT 1)) account_user_id FROM admin_invitations ai LEFT JOIN trades t ON t.id=ai.trade_id WHERE ai.status IN ('pending','awaiting_email') ORDER BY ai.created_at DESC")
+      :Promise.resolve([]),
+    queryRows<Record<string,unknown>>("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50",[auth.id]),
+    auth.globalAdmin
+      ?queryRows<Record<string,unknown>>("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.is_example=0 OR gp.created_by=? ORDER BY gp.created_at DESC",[auth.id])
+      :queryRows<Record<string,unknown>>("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.created_by=? OR EXISTS (SELECT 1 FROM global_project_participants gpp WHERE gpp.project_id=gp.id AND gpp.user_id=?) ORDER BY gp.created_at DESC",[auth.id,auth.id]),
+  ]);
+  let users:unknown[]=loadedUsers;
+  let requests=loadedRequests;
+  const projectIds=globalProjects.map((project:Record<string,unknown>)=>String(project.id));
+  const projectIdSlots=projectIds.map(()=>"?").join(",");
+  const loadProjectRows=async<T>(query:string,extraBindings:unknown[]=[])=>projectIds.length
+    ?(await env.DB.prepare(query.replace("__PROJECT_IDS__",projectIdSlots)).bind(...projectIds,...extraBindings).all<T>()).results
+    :[] as T[];
+  const [participantsRows,specificationRows,permissionRows,sessionRows,sessionDocumentRows,timeEntryRows,preferenceRows,milestoneRows,noteRows,subjectRows,folderRows,documentRows,taskRows]=await Promise.all([
+    loadProjectRows<Record<string,unknown>>("SELECT gpp.project_id,gpp.user_id,u.display_name,u.email,gpp.status,gpp.invited_at,gpp.accepted_at,CASE WHEN EXISTS (SELECT 1 FROM global_roles gr WHERE gr.user_id=u.id AND gr.role='admin_eureka') THEN 'Admin Eurêka' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role IN ('admin_metier','specialiste_metier')) THEN 'Admin métier' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='mandataire') THEN 'Mandataire' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='freelance') THEN 'Freelance' ELSE 'Membre' END role FROM global_project_participants gpp JOIN users u ON u.id=gpp.user_id WHERE gpp.project_id IN (__PROJECT_IDS__) ORDER BY gpp.project_id,CASE WHEN gpp.user_id=? THEN 0 ELSE 1 END,u.display_name",[auth.id]),
+    loadProjectRows<Record<string,unknown>>("SELECT project_id,content_json,locked,locked_by,updated_at FROM global_project_specifications WHERE project_id IN (__PROJECT_IDS__)"),
+    loadProjectRows<Record<string,unknown>>("SELECT project_id,user_id,can_modify,can_delete,can_import,can_export,can_move FROM global_project_permissions WHERE project_id IN (__PROJECT_IDS__)"),
+    loadProjectRows<Record<string,unknown>>("SELECT project_id,id,title,objective,scheduled_at,status,session_type,participant_ids,report_json,report_status,report_author_id,report_submitted_at,report_validated_by,report_validated_at,created_at FROM global_project_sessions WHERE project_id IN (__PROJECT_IDS__) ORDER BY scheduled_at,id"),
+    loadProjectRows<Record<string,unknown>>("SELECT d.project_id,d.source_id,d.id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.source_kind='session' AND d.project_id IN (__PROJECT_IDS__) ORDER BY d.created_at,d.id"),
+    loadProjectRows<Record<string,unknown>>("SELECT te.project_id,te.id,te.session_id,te.task_id,te.subject,te.person_id,u.display_name person_name,te.minutes,te.started_at,te.ended_at FROM global_project_time_entries te JOIN users u ON u.id=te.person_id WHERE te.project_id IN (__PROJECT_IDS__) ORDER BY te.started_at,te.id"),
+    loadProjectRows<Record<string,unknown>>("SELECT project_id,widget_order FROM global_project_overview_preferences WHERE project_id IN (__PROJECT_IDS__) AND user_id=?",[auth.id]),
+    loadProjectRows<Record<string,unknown>>("SELECT project_id,id,title,due_at,position,created_at FROM global_project_milestones WHERE project_id IN (__PROJECT_IDS__) ORDER BY position,created_at"),
+    loadProjectRows<Record<string,unknown>>("SELECT n.project_id,n.id,n.title,n.subject,n.description,n.created_by author_user_id,COALESCE(u.display_name,'Utilisateur retiré') author_name,n.created_at,COALESCE(n.status,'todo') status FROM global_project_notes n LEFT JOIN users u ON u.id=n.created_by WHERE n.project_id IN (__PROJECT_IDS__) ORDER BY n.created_at DESC,n.id DESC"),
+    loadProjectRows<Record<string,unknown>>("SELECT project_id,id,name FROM global_project_task_subjects WHERE project_id IN (__PROJECT_IDS__) ORDER BY name"),
+    loadProjectRows<Record<string,unknown>>("SELECT id,project_id,parent_id,name,created_at FROM global_project_folders WHERE project_id IN (__PROJECT_IDS__) ORDER BY parent_id,name"),
+    loadProjectRows<Record<string,unknown>>("SELECT d.id,d.project_id,d.folder_id,d.source_kind,d.source_id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.project_id IN (__PROJECT_IDS__) ORDER BY d.created_at,d.id"),
+    loadProjectRows<Record<string,unknown>>("SELECT t.id,t.project_id,t.title,t.subject,t.description,t.due_at,t.assignee_user_id,u.display_name assignee_name,t.status,t.priority,t.created_at,t.updated_at FROM global_project_tasks t LEFT JOIN users u ON u.id=t.assignee_user_id WHERE t.project_id IN (__PROJECT_IDS__) ORDER BY t.created_at,t.id"),
+  ]);
+  const taskIds=taskRows.map((task:Record<string,unknown>)=>String(task.id));
+  const taskIdSlots=taskIds.map(()=>"?").join(",");
+  const [taskDocumentRows,taskActivityRows]=taskIds.length?await Promise.all([
+    queryRows<Record<string,unknown>>(`SELECT d.source_id task_id,d.id,d.original_name,d.mime_type,d.size_bytes,d.uploaded_by,u.display_name uploaded_by_name,d.created_at FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.source_kind='task' AND d.source_id IN (${taskIdSlots}) ORDER BY d.created_at,d.id`,taskIds),
+    queryRows<Record<string,unknown>>(`SELECT e.task_id,e.id,e.event_type,e.summary,e.metadata_json,e.created_at,e.actor_user_id,COALESCE(u.display_name,'Utilisateur retiré') actor_name FROM global_project_task_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.task_id IN (${taskIdSlots}) ORDER BY e.created_at,e.id`,taskIds),
+  ]):[[],[]] as [Record<string,unknown>[],Record<string,unknown>[]];
+  const groupRows=(rows:Record<string,unknown>[],key:string)=>{
+    const grouped=new Map<string,Record<string,unknown>[]>();
+    for(const row of rows){const value=String(row[key]??"");const items=grouped.get(value)||[];items.push(row);grouped.set(value,items)}
+    return grouped;
+  };
+  const participantsByProject=groupRows(participantsRows,"project_id");
+  const specificationsByProject=groupRows(specificationRows,"project_id");
+  const permissionsByProject=groupRows(permissionRows,"project_id");
+  const sessionsByProject=groupRows(sessionRows,"project_id");
+  const sessionDocumentsById=groupRows(sessionDocumentRows,"source_id");
+  const timeEntriesByProject=groupRows(timeEntryRows,"project_id");
+  const preferencesByProject=groupRows(preferenceRows,"project_id");
+  const milestonesByProject=groupRows(milestoneRows,"project_id");
+  const notesByProject=groupRows(noteRows,"project_id");
+  const subjectsByProject=groupRows(subjectRows,"project_id");
+  const foldersByProject=groupRows(folderRows,"project_id");
+  const documentsByProject=groupRows(documentRows,"project_id");
+  const tasksByProject=groupRows(taskRows,"project_id");
+  const taskDocumentsById=groupRows(taskDocumentRows,"task_id");
+  const taskActivityById=groupRows(taskActivityRows,"task_id");
+  for(const project of globalProjects){
+    const projectId=String(project.id);
+    const participants=participantsByProject.get(projectId)||[];
+    project.participants=participants;
+    project.specification=specificationsByProject.get(projectId)?.[0]||null;
+    project.permissions=permissionsByProject.get(projectId)||[];
+    const sessions=sessionsByProject.get(projectId)||[];
+    for(const session of sessions){
       try{session.report=typeof session.report_json==="string"?JSON.parse(session.report_json):session.report_json||{}}catch{session.report={}}
       delete session.report_json;
-      session.documents=(await env.DB.prepare("SELECT d.id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.source_kind='session' AND d.source_id=? AND d.project_id=? ORDER BY d.created_at,d.id").bind(session.id,project.id).all<Record<string,unknown>>()).results.map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
+      session.documents=(sessionDocumentsById.get(String(session.id))||[]).map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
     }
-    project.time_entries=(await env.DB.prepare("SELECT te.id,te.session_id,te.task_id,te.subject,te.person_id,u.display_name person_name,te.minutes,te.started_at,te.ended_at FROM global_project_time_entries te JOIN users u ON u.id=te.person_id WHERE te.project_id=? ORDER BY te.started_at,te.id").bind(project.id).all()).results;
-    const preferences=await env.DB.prepare("SELECT widget_order FROM global_project_overview_preferences WHERE project_id=? AND user_id=?").bind(project.id,auth.id).first<{widget_order:string}>();
-    project.overview_preferences=preferences?preferences.widget_order:"";
-    project.my_status=project.created_by===auth.id?"accepted":(project.participants as Record<string,unknown>[]).find(participant=>participant.user_id===auth.id)?.status||null;
-    project.milestones=(await env.DB.prepare("SELECT id,title,due_at,position,created_at FROM global_project_milestones WHERE project_id=? ORDER BY position,created_at").bind(project.id).all()).results;
-    project.notes=(await env.DB.prepare("SELECT n.id,n.project_id,n.title,n.subject,n.description,n.created_by author_user_id,COALESCE(u.display_name,'Utilisateur retiré') author_name,n.created_at,COALESCE(n.status,'todo') status FROM global_project_notes n LEFT JOIN users u ON u.id=n.created_by WHERE n.project_id=? ORDER BY n.created_at DESC,n.id DESC").bind(project.id).all()).results;
-    project.task_subjects=(await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE project_id=? ORDER BY name").bind(project.id).all()).results;
-    project.folders=(await env.DB.prepare("SELECT id,project_id,parent_id,name,created_at FROM global_project_folders WHERE project_id=? ORDER BY parent_id,name").bind(project.id).all()).results;
-    project.documents=(await env.DB.prepare("SELECT d.id,d.project_id,d.folder_id,d.source_kind,d.source_id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.project_id=? ORDER BY d.created_at,d.id").bind(project.id).all<Record<string,unknown>>()).results.map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
-    project.tasks=(await env.DB.prepare("SELECT t.id,t.title,t.subject,t.description,t.due_at,t.assignee_user_id,u.display_name assignee_name,t.status,t.priority,t.created_at,t.updated_at FROM global_project_tasks t LEFT JOIN users u ON u.id=t.assignee_user_id WHERE t.project_id=? ORDER BY t.created_at,t.id").bind(project.id).all<Record<string,unknown>>()).results;
-    const knownSubjects=new Set((project.task_subjects as Record<string,unknown>[]).map(subject=>String(subject.name).toLocaleLowerCase("fr")));
-    await Promise.all((project.tasks as Record<string,unknown>[]).map(async task=>{
+    project.sessions=sessions;
+    project.time_entries=timeEntriesByProject.get(projectId)||[];
+    project.overview_preferences=preferencesByProject.get(projectId)?.[0]?.widget_order||"";
+    project.my_status=project.created_by===auth.id?"accepted":participants.find(participant=>participant.user_id===auth.id)?.status||null;
+    project.milestones=milestonesByProject.get(projectId)||[];
+    project.notes=notesByProject.get(projectId)||[];
+    const subjects=subjectsByProject.get(projectId)||[];
+    project.task_subjects=subjects;
+    project.folders=foldersByProject.get(projectId)||[];
+    project.documents=(documentsByProject.get(projectId)||[]).map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
+    const tasks=tasksByProject.get(projectId)||[];
+    const knownSubjects=new Set(subjects.map(subject=>String(subject.name).toLocaleLowerCase("fr")));
+    for(const task of tasks){
       const subject=String(task.subject||"Général");
-      if(!knownSubjects.has(subject.toLocaleLowerCase("fr"))){(project.task_subjects as Record<string,unknown>[]).push({id:`legacy-${project.id}-${subject}`,name:subject});knownSubjects.add(subject.toLocaleLowerCase("fr"));}
-      task.documents=(await env.DB.prepare("SELECT d.id,d.original_name,d.mime_type,d.size_bytes,d.uploaded_by,u.display_name uploaded_by_name,d.created_at FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.source_kind='task' AND d.source_id=? AND d.project_id=? ORDER BY d.created_at,d.id").bind(task.id,project.id).all()).results.map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
-      task.activity=(await env.DB.prepare("SELECT e.id,e.event_type,e.summary,e.metadata_json,e.created_at,e.actor_user_id,COALESCE(u.display_name,'Utilisateur retiré') actor_name FROM global_project_task_events e LEFT JOIN users u ON u.id=e.actor_user_id WHERE e.task_id=? ORDER BY e.created_at,e.id").bind(task.id).all()).results;
-    }));
-  }));
-  const globalNotes=(await env.DB.prepare("SELECT n.id,n.project_id,n.title,n.subject,n.description,n.created_by author_user_id,u.display_name author_name,n.created_at,COALESCE(n.status,'todo') status,gp.title project_title FROM global_project_notes n JOIN users u ON u.id=n.created_by LEFT JOIN global_projects gp ON gp.id=n.project_id WHERE n.created_by=? ORDER BY n.created_at DESC,n.id DESC").bind(auth.id).all()).results;
-  const typographyRow=await env.DB.prepare("SELECT value_json FROM global_typography_settings WHERE setting_key='sitewide'").first<{value_json:unknown}>();
+      if(!knownSubjects.has(subject.toLocaleLowerCase("fr"))){subjects.push({id:`legacy-${project.id}-${subject}`,name:subject});knownSubjects.add(subject.toLocaleLowerCase("fr"));}
+      task.documents=(taskDocumentsById.get(String(task.id))||[]).map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
+      task.activity=taskActivityById.get(String(task.id))||[];
+    }
+    project.tasks=tasks;
+  }
+  const scope = auth.globalAdmin ? "1=1" : tradeIds.length ? `trade_id IN (${tradeIds.map(()=>"?").join(",")})` : "0=1";
+  const scopeBindings = auth.globalAdmin ? [] : tradeIds;
+  const [globalNotes,typographyRow,quoteRequestRows,quoteRows,missionRows,applicationRows,projectRows,invoiceRows,tradeSettingRows,milestoneResults,shareFolderRows,shareDocumentRows,workflowDocumentRows]=await Promise.all([
+    queryRows<Record<string,unknown>>("SELECT n.id,n.project_id,n.title,n.subject,n.description,n.created_by author_user_id,u.display_name author_name,n.created_at,COALESCE(n.status,'todo') status,gp.title project_title FROM global_project_notes n JOIN users u ON u.id=n.created_by LEFT JOIN global_projects gp ON gp.id=n.project_id WHERE n.created_by=? ORDER BY n.created_at DESC,n.id DESC",[auth.id]),
+    env.DB.prepare("SELECT value_json FROM global_typography_settings WHERE setting_key='sitewide'").first<{value_json:unknown}>(),
+    queryRows<Record<string,unknown>>(`SELECT * FROM quote_requests WHERE ${scope} ORDER BY created_at DESC`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT q.*,qr.mandataire_membership_id,qr.personal_number FROM quotes q JOIN quote_requests qr ON qr.id=q.quote_request_id WHERE ${scope.replaceAll("trade_id","q.trade_id")} ORDER BY q.created_at DESC`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT * FROM missions WHERE ${scope} ORDER BY created_at DESC`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT a.*,u.id user_id,u.display_name,tm.project_class,tm.credits,tm.rating FROM applications a JOIN trade_memberships tm ON tm.id=a.freelancer_membership_id JOIN users u ON u.id=tm.user_id WHERE ${scope.replaceAll("trade_id","a.trade_id")} ORDER BY a.created_at`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT * FROM projects WHERE ${scope} ORDER BY created_at DESC`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT i.*,p.title project_title FROM invoices i JOIN projects p ON p.id=i.project_id WHERE ${scope.replaceAll("trade_id","i.trade_id")} ORDER BY i.created_at DESC`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT * FROM trade_settings WHERE ${scope} AND status!='archived' ORDER BY setting_key`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT * FROM milestones WHERE ${scope} ORDER BY position,created_at`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT * FROM share_folders WHERE ${scope} AND status='active' ORDER BY created_at`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT id,trade_id,share_folder_id,area,original_name,mime_type,size_bytes,visibility,created_at FROM documents WHERE ${scope} AND share_folder_id IS NOT NULL AND status='active' ORDER BY created_at`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT id,trade_id,quote_request_id,quote_id,membership_request_id,area,original_name,mime_type,size_bytes,created_at FROM documents WHERE ${scope} AND (quote_request_id IS NOT NULL OR quote_id IS NOT NULL OR membership_request_id IS NOT NULL) AND status='active' ORDER BY created_at`,scopeBindings),
+  ]);
+  let quoteRequests=quoteRequestRows as Record<string,unknown>[];
+  let quotes=quoteRows as Record<string,unknown>[];
+  let missions=missionRows as Record<string,unknown>[];
+  let applications=applicationRows as Record<string,unknown>[];
+  let projects=projectRows as Record<string,unknown>[];
+  let invoices=invoiceRows as Record<string,unknown>[];
+  let tradeSettings=tradeSettingRows as Record<string,unknown>[];
+  let milestones=milestoneResults as Record<string,unknown>[];
+  let shareFolders=shareFolderRows as Record<string,unknown>[];
+  let shareDocuments=(shareDocumentRows as Record<string,unknown>[]).map(row=>({...row,download_url:`/api/v1/documents/${row.id}/download`}));
+  let workflowDocuments=(workflowDocumentRows as Record<string,unknown>[]).map(row=>({...row,download_url:`/api/v1/documents/${row.id}/download`}));
   let typography=defaultTypography;
   if(typographyRow?.value_json){
     try{
@@ -263,19 +372,6 @@ async function sessionState(env: V1Env, auth: Auth) {
       typography={...defaultTypography,...stored};
     }catch(error){console.error("global_typography_parse_error",error instanceof Error?error.message:"unknown")}
   }
-  const scope = auth.globalAdmin ? "1=1" : tradeIds.length ? `trade_id IN (${tradeIds.map(()=>"?").join(",")})` : "0=1";
-  const scopeBindings = auth.globalAdmin ? [] : tradeIds;
-  let quoteRequests = (await env.DB.prepare(`SELECT * FROM quote_requests WHERE ${scope} ORDER BY created_at DESC`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let quotes = (await env.DB.prepare(`SELECT q.*,qr.mandataire_membership_id,qr.personal_number FROM quotes q JOIN quote_requests qr ON qr.id=q.quote_request_id WHERE ${scope.replaceAll("trade_id","q.trade_id")} ORDER BY q.created_at DESC`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let missions = (await env.DB.prepare(`SELECT * FROM missions WHERE ${scope} ORDER BY created_at DESC`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let applications = (await env.DB.prepare(`SELECT a.*,u.id user_id,u.display_name,tm.project_class,tm.credits,tm.rating FROM applications a JOIN trade_memberships tm ON tm.id=a.freelancer_membership_id JOIN users u ON u.id=tm.user_id WHERE ${scope.replaceAll("trade_id","a.trade_id")} ORDER BY a.created_at`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let projects = (await env.DB.prepare(`SELECT * FROM projects WHERE ${scope} ORDER BY created_at DESC`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let invoices = (await env.DB.prepare(`SELECT i.*,p.title project_title FROM invoices i JOIN projects p ON p.id=i.project_id WHERE ${scope.replaceAll("trade_id","i.trade_id")} ORDER BY i.created_at DESC`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let tradeSettings = (await env.DB.prepare(`SELECT * FROM trade_settings WHERE ${scope} AND status!='archived' ORDER BY setting_key`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let milestones = (await env.DB.prepare(`SELECT * FROM milestones WHERE ${scope} ORDER BY position,created_at`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let shareFolders = (await env.DB.prepare(`SELECT * FROM share_folders WHERE ${scope} AND status='active' ORDER BY created_at`).bind(...scopeBindings).all()).results as Record<string,unknown>[];
-  let shareDocuments = (await env.DB.prepare(`SELECT id,trade_id,share_folder_id,area,original_name,mime_type,size_bytes,visibility,created_at FROM documents WHERE ${scope} AND share_folder_id IS NOT NULL AND status='active' ORDER BY created_at`).bind(...scopeBindings).all()).results.map(row=>({...row,download_url:`/api/v1/documents/${row.id}/download`}));
-  let workflowDocuments = (await env.DB.prepare(`SELECT id,trade_id,quote_request_id,quote_id,membership_request_id,area,original_name,mime_type,size_bytes,created_at FROM documents WHERE ${scope} AND (quote_request_id IS NOT NULL OR quote_id IS NOT NULL OR membership_request_id IS NOT NULL) AND status='active' ORDER BY created_at`).bind(...scopeBindings).all()).results.map(row=>({...row,download_url:`/api/v1/documents/${row.id}/download`}));
   const primary=ownMemberships[0];
   if(!auth.globalAdmin&&primary){
     if(primary.role==="freelance"){
@@ -1521,7 +1617,8 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="auth"&&parts[1])return handleAuth(request,env,parts[1]);
     const authResult=await authenticate(request,env);if(authResult instanceof Response)return authResult;const auth=authResult;
     if(!sameOrigin(request)&&["POST","PATCH","PUT","DELETE"].includes(request.method))return fail("Origine de la requête refusée.",403,"csrf_rejected");
-    if(parts[0]==="session"&&request.method==="GET")return reply(await sessionState(env,auth));
+    if(parts[0]==="session"&&request.method==="GET"&&parts[1]==="summary")return reply(await sessionSummary(env,auth));
+    if(parts[0]==="session"&&request.method==="GET"&&(parts[1]==="details"||!parts[1]))return reply(await sessionState(env,auth));
     if(parts[0]==="site-settings"&&parts[1]==="typography")return handleGlobalTypography(request,env,auth);
     if(parts[0]==="example-project")return handleExampleProject(request,env,auth);
     if(parts[0]==="trades")return handleTrades(request,env,auth);

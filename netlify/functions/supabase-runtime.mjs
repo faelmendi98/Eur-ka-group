@@ -34,36 +34,43 @@ export function postgresStatement(statement) {
   return output;
 }
 
-function createStatement(sql, statement, values = []) {
+function createStatement(sql, statement, values = [], serial = (task) => task()) {
   return {
     statement,
     values,
     bind(...boundValues) {
-      return createStatement(sql, statement, boundValues);
+      return createStatement(sql, statement, boundValues, serial);
     },
     async first(type) {
-      const rows = await sql.unsafe(postgresStatement(statement), values);
+      const rows = await serial(() => sql.unsafe(postgresStatement(statement), values));
       const row = rows[0] ?? null;
       return type && row ? row : row;
     },
     async all(type) {
-      const rows = await sql.unsafe(postgresStatement(statement), values);
+      const rows = await serial(() => sql.unsafe(postgresStatement(statement), values));
       return { results: type ? rows : rows };
     },
     async run() {
-      const result = await sql.unsafe(postgresStatement(statement), values);
+      const result = await serial(() => sql.unsafe(postgresStatement(statement), values));
       return { meta: { changes: result.count } };
     },
   };
 }
 
 export function createD1Compatibility(sql) {
+  // Pipelined parallel queries hang on the Supabase transaction pooler (port 6543).
+  let tail = Promise.resolve();
+  const serial = (task) => {
+    const run = tail.then(task, task);
+    tail = run.catch(() => {});
+    return run;
+  };
   return {
     prepare(statement) {
-      return createStatement(sql, statement);
+      return createStatement(sql, statement, [], serial);
     },
     async batch(statements) {
-      return sql.begin(async (transaction) => {
+      return serial(() => sql.begin(async (transaction) => {
         const results = [];
         for (const statement of statements) {
           const result = await transaction.unsafe(
@@ -73,7 +80,7 @@ export function createD1Compatibility(sql) {
           results.push({ meta: { changes: result.count } });
         }
         return results;
-      });
+      }));
     },
   };
 }
