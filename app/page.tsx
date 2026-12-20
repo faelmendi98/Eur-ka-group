@@ -7084,6 +7084,8 @@ export default function Home() {
       const summaryUser:PlatformUser|undefined=summary.currentUser.globalAdmin?{id:summary.currentUser.id,email:summary.currentUser.email,eurekaEmail:summary.currentUser.eurekaEmail,name:summary.currentUser.name,role:"Admin Eurêka",tradeId:"all-trades",tradeName:"Tous les métiers"}:summaryMembership?{id:summary.currentUser.id,membershipId:summaryMembership.id,email:summary.currentUser.email,eurekaEmail:summary.currentUser.eurekaEmail,name:summary.currentUser.name,role:roleLabels[summaryMembership.role]||"Freelance",tradeId:summaryMembership.trade_id,tradeName:summaryTrade?.name||"Métier",projectClass:summaryMembership.project_class||undefined,credits:summaryMembership.credits,note:summaryMembership.rating}:undefined;
       if(!summaryUser){const ownRequest=summary.membershipRequests?.[0];const adminPending=summary.pendingAdminInvitation;setPendingInfo(adminPending?{kind:"admin",label:adminPending.role==="admin_eureka"?"Admin global":"Admin métier · "+(adminPending.trade_name||"")}:ownRequest?{kind:"membership",label:`${roleLabels[ownRequest.requested_role]} · ${ownRequest.trade_name}`} : undefined);setCurrentUser(null);setAccessStatus("no-access");return}
       setPendingInfo(undefined);setCurrentUser(summaryUser);setFreelancer({name:summaryUser.name,projectClass:summaryUser.projectClass||"D",credits:summaryUser.credits||0,note:summaryUser.note||0});setAccessStatus("ready");sessionReady=true;
+      void (async()=>{
+        try{
       const response=await fetch("/api/v1/session/details",{cache:"no-store"});
       if(response.status===401){setCurrentUser(null);setPendingInfo(undefined);setAccessStatus("anonymous");return}
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Session indisponible");
@@ -7142,6 +7144,9 @@ export default function Home() {
       setMembershipRequests((data.membershipRequests||[]).map((request:any)=>{const document=docFor("membership_request_id",request.id);return{id:request.id,name:request.display_name,requestedRole:roleLabels[request.requested_role] as "Freelance"|"Mandataire",tradeId:request.trade_id,tradeName:request.trade_name,document:{id:document?.id||"",name:"Document d’adhésion",description:"Pièce transmise",fileName:document?.original_name||"Document non joint",url:document?.download_url||"#"}}}));
       const mapFolders=(audience:"freelance"|"mandataire"):(SharedFolder[])=>(data.shareFolders||[]).filter((folder:any)=>folder.audience===audience).map((folder:any)=>({id:folder.id,name:folder.name,documents:(data.shareDocuments||[]).filter((doc:any)=>doc.share_folder_id===folder.id).map((doc:any)=>({id:doc.id,name:doc.original_name.replace(/\.[^.]+$/,"")||doc.original_name,description:"Document publié par l’Admin Métier",fileName:doc.original_name,url:doc.download_url}))}));
       setFreelanceFolders(mapFolders("freelance"));setMandataireFolders(mapFolders("mandataire"));setAccessStatus("ready");
+        }catch(error){setActionMessage("Connexion établie. Le chargement de vos données détaillées continue.")}
+      })();
+      return;
     }catch(error){if(sessionReady){setActionMessage("Connexion établie. Le chargement de vos données détaillées continue.");return}setCurrentUser(null);setAccessStatus("error");setActionMessage(error instanceof Error?error.message:"Impossible de charger la plateforme.")}
   },[]);
   useEffect(()=>{void loadSession()},[loadSession]);
