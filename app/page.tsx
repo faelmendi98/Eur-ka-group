@@ -5,6 +5,8 @@ import { Fragment, type CSSProperties, useCallback, useEffect, useMemo, useRef, 
 import { boardDropPosition } from "./board-drag";
 import { isParticipantTask } from "./participant-tasks";
 import { isPendingPlatformUser } from "./admin-users";
+import LandingPage from "./landing-page";
+import { isApplicationEntry } from "./site-entry";
 
 const navByRole: Record<string, string[][]> = {
   "Admin Eurêka": [
@@ -6862,6 +6864,33 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
 const roleLabels: Record<string,PlatformRole> = { freelance:"Freelance",mandataire:"Mandataire",specialiste_metier:"Admin métier",admin_metier:"Admin métier",admin_eureka:"Admin Eurêka",pending:"En attente" };
 
 export default function Home() {
+  const [landing, setLanding] = useState(true);
+
+  useEffect(() => {
+    const sections = Object.values(navByRole).flat().map(([name]) => name);
+    if (isApplicationEntry(window.location.search, window.location.hash, sections)) {
+      setLanding(false);
+    } else {
+      window.history.replaceState({ eurekaLanding: true }, "", window.location.href);
+    }
+    const onPopState = (event: PopStateEvent) => {
+      if (event.state?.eurekaLanding) setLanding(true);
+      else if (event.state?.eurekaApp || event.state?.eurekaLaunch) setLanding(false);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const openApplication = () => {
+    window.history.replaceState({ eurekaLanding: true }, "", window.location.href);
+    window.history.pushState({ eurekaLaunch: true }, "", window.location.href);
+    setLanding(false);
+  };
+
+  return landing ? <LandingPage onLogin={openApplication} /> : <Application />;
+}
+
+function Application() {
   const [currentUser, setCurrentUser] = useState<PlatformUser | null>(null);
   const [accessStatus,setAccessStatus]=useState<"loading"|"anonymous"|"no-access"|"ready"|"error">("loading");
   const [localDevelopment,setLocalDevelopment]=useState(false);
@@ -7044,14 +7073,18 @@ export default function Home() {
       window.history.replaceState({ eurekaApp: true, section: "Accueil" }, "", url);
       window.history.pushState({ eurekaApp: true, section: "Accueil", navigationGuard: true }, "", url);
     };
-    const initialState = window.history.state as { eurekaApp?: boolean; section?: string } | null;
-    if (!initialState?.eurekaApp) {
+    const initialState = window.history.state as { eurekaApp?: boolean; eurekaLaunch?: boolean; section?: string } | null;
+    if (initialState?.eurekaLaunch) {
+      setActiveState("Accueil");
+      window.history.replaceState({ eurekaApp: true, section: "Accueil" }, "", `${window.location.pathname}${window.location.search}#Accueil`);
+    } else if (!initialState?.eurekaApp) {
       replaceHomeEntry();
     } else if (initialState.section) {
       setActiveState(initialState.section);
     }
     const handlePopState = (event: PopStateEvent) => {
-      const state = event.state as { eurekaApp?: boolean; section?: string; navigationGuard?: boolean } | null;
+      const state = event.state as { eurekaApp?: boolean; eurekaLanding?: boolean; section?: string; navigationGuard?: boolean } | null;
+      if (state?.eurekaLanding) return;
       if (!state?.eurekaApp) {
         replaceHomeEntry();
         return;
