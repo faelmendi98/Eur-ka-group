@@ -130,7 +130,7 @@ export function createHandler({
       }
     } catch {}
     return postgres(pooledUrl, {
-      max: 1,
+      max: 2,
       prepare: false,
       ssl: "require",
       connect_timeout: 10,

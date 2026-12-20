@@ -252,7 +252,7 @@ async function sessionState(env: V1Env, auth: Auth) {
     auth.globalAdmin
       ?queryRows<Record<string,unknown>>("SELECT ai.id,ai.display_name,ai.email,CASE WHEN ai.role='specialiste_metier' THEN 'admin_metier' ELSE ai.role END role,ai.trade_id,t.name trade_name,ai.status,ai.created_at,COALESCE((SELECT u.id FROM users u WHERE ai.email IS NOT NULL AND u.email=ai.email COLLATE NOCASE LIMIT 1),(SELECT u.id FROM users u WHERE lower(trim(u.display_name))=lower(trim(ai.display_name)) AND (SELECT COUNT(*) FROM users ux WHERE lower(trim(ux.display_name))=lower(trim(ai.display_name)))=1 LIMIT 1)) account_user_id FROM admin_invitations ai LEFT JOIN trades t ON t.id=ai.trade_id WHERE ai.status IN ('pending','awaiting_email') ORDER BY ai.created_at DESC")
       :Promise.resolve([]),
-    queryRows<Record<string,unknown>>("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50",[auth.id]),
+    queryRows<Record<string,unknown>>("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? AND (kind!='global_session_reminder' OR created_at<=?) ORDER BY created_at DESC",[auth.id,now()]),
     auth.globalAdmin
       ?queryRows<Record<string,unknown>>("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.is_example=0 OR gp.created_by=? ORDER BY gp.created_at DESC",[auth.id])
       :queryRows<Record<string,unknown>>("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.created_by=? OR EXISTS (SELECT 1 FROM global_project_participants gpp WHERE gpp.project_id=gp.id AND gpp.user_id=?) ORDER BY gp.created_at DESC",[auth.id,auth.id]),
@@ -264,7 +264,7 @@ async function sessionState(env: V1Env, auth: Auth) {
   const loadProjectRows=async<T>(query:string,extraBindings:unknown[]=[])=>projectIds.length
     ?(await env.DB.prepare(query.replace("__PROJECT_IDS__",projectIdSlots)).bind(...projectIds,...extraBindings).all<T>()).results
     :[] as T[];
-  const [participantsRows,specificationRows,permissionRows,sessionRows,sessionDocumentRows,timeEntryRows,preferenceRows,milestoneRows,noteRows,subjectRows,folderRows,documentRows,taskRows]=await Promise.all([
+  const [participantsRows,specificationRows,permissionRows,sessionRows,sessionDocumentRows,timeEntryRows,preferenceRows,milestoneRows,noteRows,subjectRows,folderRows,checklistRows,notebookRows,documentRows,taskRows]=await Promise.all([
     loadProjectRows<Record<string,unknown>>("SELECT gpp.project_id,gpp.user_id,u.display_name,u.email,gpp.status,gpp.invited_at,gpp.accepted_at,CASE WHEN EXISTS (SELECT 1 FROM global_roles gr WHERE gr.user_id=u.id AND gr.role='admin_eureka') THEN 'Admin Eurêka' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role IN ('admin_metier','specialiste_metier')) THEN 'Admin métier' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='mandataire') THEN 'Mandataire' WHEN EXISTS (SELECT 1 FROM trade_memberships tm WHERE tm.user_id=u.id AND tm.status='active' AND tm.role='freelance') THEN 'Freelance' ELSE 'Membre' END role FROM global_project_participants gpp JOIN users u ON u.id=gpp.user_id WHERE gpp.project_id IN (__PROJECT_IDS__) ORDER BY gpp.project_id,CASE WHEN gpp.user_id=? THEN 0 ELSE 1 END,u.display_name",[auth.id]),
     loadProjectRows<Record<string,unknown>>("SELECT project_id,content_json,locked,locked_by,updated_at FROM global_project_specifications WHERE project_id IN (__PROJECT_IDS__)"),
     loadProjectRows<Record<string,unknown>>("SELECT project_id,user_id,can_modify,can_delete,can_import,can_export,can_move FROM global_project_permissions WHERE project_id IN (__PROJECT_IDS__)"),
@@ -273,9 +273,11 @@ async function sessionState(env: V1Env, auth: Auth) {
     loadProjectRows<Record<string,unknown>>("SELECT te.project_id,te.id,te.session_id,te.task_id,te.subject,te.person_id,u.display_name person_name,te.minutes,te.started_at,te.ended_at FROM global_project_time_entries te JOIN users u ON u.id=te.person_id WHERE te.project_id IN (__PROJECT_IDS__) ORDER BY te.started_at,te.id"),
     loadProjectRows<Record<string,unknown>>("SELECT project_id,widget_order FROM global_project_overview_preferences WHERE project_id IN (__PROJECT_IDS__) AND user_id=?",[auth.id]),
     loadProjectRows<Record<string,unknown>>("SELECT project_id,id,title,due_at,position,created_at FROM global_project_milestones WHERE project_id IN (__PROJECT_IDS__) ORDER BY position,created_at"),
-    loadProjectRows<Record<string,unknown>>("SELECT n.project_id,n.id,n.title,n.subject,n.description,n.created_by author_user_id,COALESCE(u.display_name,'Utilisateur retiré') author_name,n.created_at,COALESCE(n.status,'todo') status FROM global_project_notes n LEFT JOIN users u ON u.id=n.created_by WHERE n.project_id IN (__PROJECT_IDS__) ORDER BY n.created_at DESC,n.id DESC"),
+    loadProjectRows<Record<string,unknown>>("SELECT n.project_id,n.id,n.title,n.subject,n.description,n.notebook_id,n.created_by author_user_id,COALESCE(u.display_name,'Utilisateur retiré') author_name,n.created_at,COALESCE(n.status,'todo') status FROM global_project_notes n LEFT JOIN users u ON u.id=n.created_by WHERE n.project_id IN (__PROJECT_IDS__) AND n.created_by=? ORDER BY n.created_at DESC,n.id DESC",[auth.id]),
     loadProjectRows<Record<string,unknown>>("SELECT project_id,id,name FROM global_project_task_subjects WHERE project_id IN (__PROJECT_IDS__) ORDER BY name"),
     loadProjectRows<Record<string,unknown>>("SELECT id,project_id,parent_id,name,created_at FROM global_project_folders WHERE project_id IN (__PROJECT_IDS__) ORDER BY parent_id,name"),
+    loadProjectRows<Record<string,unknown>>("SELECT project_id,id,name,items_json,created_by,created_at,updated_at FROM global_project_checklists WHERE project_id IN (__PROJECT_IDS__) ORDER BY created_at DESC"),
+    loadProjectRows<Record<string,unknown>>("SELECT project_id,id,name,created_by,created_at FROM global_project_notebooks WHERE project_id IN (__PROJECT_IDS__) ORDER BY created_at"),
     loadProjectRows<Record<string,unknown>>("SELECT d.id,d.project_id,d.folder_id,d.source_kind,d.source_id,d.original_name,d.mime_type,d.size_bytes,d.created_at,u.display_name uploaded_by FROM global_project_documents d LEFT JOIN users u ON u.id=d.uploaded_by WHERE d.project_id IN (__PROJECT_IDS__) ORDER BY d.created_at,d.id"),
     loadProjectRows<Record<string,unknown>>("SELECT t.id,t.project_id,t.title,t.subject,t.description,t.due_at,t.assignee_user_id,u.display_name assignee_name,t.status,t.priority,t.created_at,t.updated_at FROM global_project_tasks t LEFT JOIN users u ON u.id=t.assignee_user_id WHERE t.project_id IN (__PROJECT_IDS__) ORDER BY t.created_at,t.id"),
   ]);
@@ -301,6 +303,8 @@ async function sessionState(env: V1Env, auth: Auth) {
   const notesByProject=groupRows(noteRows,"project_id");
   const subjectsByProject=groupRows(subjectRows,"project_id");
   const foldersByProject=groupRows(folderRows,"project_id");
+  const checklistsByProject=groupRows(checklistRows,"project_id");
+  const notebooksByProject=groupRows(notebookRows,"project_id");
   const documentsByProject=groupRows(documentRows,"project_id");
   const tasksByProject=groupRows(taskRows,"project_id");
   const taskDocumentsById=groupRows(taskDocumentRows,"task_id");
@@ -326,6 +330,8 @@ async function sessionState(env: V1Env, auth: Auth) {
     const subjects=subjectsByProject.get(projectId)||[];
     project.task_subjects=subjects;
     project.folders=foldersByProject.get(projectId)||[];
+    project.checklists=(checklistsByProject.get(projectId)||[]).map(row=>({...row,items:typeof row.items_json==="string"?JSON.parse(row.items_json):[]}));
+    project.notebooks=notebooksByProject.get(projectId)||[];
     project.documents=(documentsByProject.get(projectId)||[]).map(document=>({...document,download_url:`/api/v1/global-project-documents/${document.id}/download`}));
     const tasks=tasksByProject.get(projectId)||[];
     const knownSubjects=new Set(subjects.map(subject=>String(subject.name).toLocaleLowerCase("fr")));
@@ -385,7 +391,8 @@ async function sessionState(env: V1Env, auth: Auth) {
     }
   }
   const visibleProjectIds=new Set(projects.map((project:any)=>project.id));milestones=milestones.filter((milestone:any)=>visibleProjectIds.has(milestone.project_id));
-  return { currentUser:{ id:auth.id,email:auth.email,eurekaEmail:ownEurekaEmail,name:auth.name,globalAdmin:auth.globalAdmin }, memberships:ownMemberships,trades,users,membershipRequests:requests,pendingAdminInvitation:pendingAdmin,adminInvitations,quoteRequests,quotes,missions,applications,projects,milestones,invoices,tradeSettings,shareFolders,shareDocuments,workflowDocuments,notifications,globalProjects,globalNotes,globalTypography:typography };
+  const personalChecklists=(await env.DB.prepare("SELECT id,source_project_id,source_project_title,name,items_json,created_at FROM personal_project_checklists WHERE owner_user_id=? ORDER BY created_at DESC").bind(auth.id).all<Record<string,unknown>>()).results.map(row=>({...row,items:typeof row.items_json==="string"?JSON.parse(String(row.items_json)):[]}));
+  return { currentUser:{ id:auth.id,email:auth.email,eurekaEmail:ownEurekaEmail,name:auth.name,globalAdmin:auth.globalAdmin }, memberships:ownMemberships,trades,users,membershipRequests:requests,pendingAdminInvitation:pendingAdmin,adminInvitations,quoteRequests:quoteRequests,quotes,missions,applications,projects,milestones,invoices,tradeSettings,shareFolders,shareDocuments,workflowDocuments,notifications,globalProjects,globalNotes,personalChecklists,globalTypography:typography };
 }
 
 async function handleTradeSettings(request:Request,env:V1Env,auth:Auth,settingId?:string,action?:string){
@@ -695,9 +702,23 @@ async function handleDocuments(request: Request, env: V1Env, auth: Auth, documen
   return reply({id:document,originalName:original,downloadUrl:`/api/v1/documents/${document}/download`},201);
 }
 
+async function handleGlobalMilestoneUpdate(request:Request,env:V1Env,auth:Auth,milestoneId:string){
+  if(request.method!=="PATCH")return fail("Méthode non autorisée.",405);
+  const milestone=await env.DB.prepare("SELECT m.id,m.project_id,m.title,m.due_at,gp.created_by FROM global_project_milestones m JOIN global_projects gp ON gp.id=m.project_id WHERE m.id=?").bind(milestoneId).first<{id:string;project_id:string;title:string;due_at:string|null;created_by:string}>();
+  if(!milestone)return fail("Jalon introuvable.",404);
+  if(!auth.globalAdmin&&milestone.created_by!==auth.id)return fail("Seul le créateur du projet peut modifier les jalons.",403,"project_admin_required");
+  const input=await body(request);
+  const title=cleanText(input?.title,160);
+  const dueAt=validGlobalProjectDate(input?.dueAt);
+  if(!title)return fail("Le titre du jalon est obligatoire.",400,"validation_error");
+  if(dueAt===undefined)return fail("L’échéance du jalon est invalide.",400,"invalid_due_date");
+  await env.DB.prepare("UPDATE global_project_milestones SET title=?,due_at=? WHERE id=?").bind(title,dueAt,milestoneId).run();
+  return reply({id:milestoneId,title,due_at:dueAt});
+}
+
 async function handleNotifications(request: Request, env: V1Env, auth: Auth, notificationId?: string) {
-  if(request.method==="GET")return reply({notifications:(await env.DB.prepare("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(auth.id).all()).results});
-  if(request.method==="PATCH"&&notificationId){const result=await env.DB.prepare("UPDATE notifications SET read_at=COALESCE(read_at,?) WHERE id=? AND user_id=?").bind(now(),notificationId,auth.id).run();if(!result.meta.changes)return fail("Notification introuvable.",404);return reply({id:notificationId,read:true});}return fail("Méthode non autorisée.",405);
+  if(request.method==="GET")return reply({notifications:(await env.DB.prepare("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? AND (kind!='global_session_reminder' OR created_at<=?) ORDER BY created_at DESC").bind(auth.id,now()).all()).results});
+  if(request.method==="PATCH"&&notificationId){const current=now();const result=await env.DB.prepare("UPDATE notifications SET read_at=COALESCE(read_at,?) WHERE id=? AND user_id=? AND (kind!='global_session_reminder' OR created_at<=?)").bind(current,notificationId,auth.id,current).run();if(!result.meta.changes)return fail("Notification introuvable.",404);return reply({id:notificationId,read:true});}return fail("Méthode non autorisée.",405);
 }
 
 async function globalProjectContributor(env:V1Env,auth:Auth,projectId:string){
@@ -737,14 +758,60 @@ async function createGlobalProjectNote(request:Request,env:V1Env,auth:Auth,proje
   const subject=cleanText(input.subject,120);
   const description=typeof input.description==="string"?input.description.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,"").trim().slice(0,8000):"";
   if(!title||!subject||!description)return fail("Le titre, le sujet et la description sont obligatoires.",400,"validation_error");
+  const notebookId=typeof input.notebookId==="string"?cleanText(input.notebookId,80):"";
+  if(projectId&&notebookId){
+    const notebook=await env.DB.prepare("SELECT id FROM global_project_notebooks WHERE id=? AND project_id=?").bind(notebookId,projectId).first();
+    if(!notebook)return fail("Bloc-notes introuvable dans ce projet.",404,"notebook_not_found");
+  }
   const noteId=id("gnote"),createdAt=now();
-  await env.DB.prepare("INSERT INTO global_project_notes (id,project_id,created_by,title,subject,description,created_at) VALUES (?,?,?,?,?,?,?)").bind(noteId,projectId||null,auth.id,title,subject,description,createdAt).run();
-  return reply({id:noteId,project_id:projectId||null,title,subject,description,created_by:auth.id,author_user_id:auth.id,author_name:auth.name,created_at:createdAt,project_title:project?.title||null},201);
+  await env.DB.prepare("INSERT INTO global_project_notes (id,project_id,created_by,title,subject,description,notebook_id,created_at) VALUES (?,?,?,?,?,?,?,?)").bind(noteId,projectId||null,auth.id,title,subject,description,notebookId||null,createdAt).run();
+  return reply({id:noteId,project_id:projectId||null,title,subject,description,notebook_id:notebookId||null,created_by:auth.id,author_user_id:auth.id,author_name:auth.name,created_at:createdAt,project_title:project?.title||null},201);
+}
+
+function checklistInput(input:Record<string,unknown>|null){
+  const name=typeof input?.name==="string"?cleanText(input.name,120):"";
+  const rawItems=input?.items;
+  if(!name||!Array.isArray(rawItems)||!rawItems.length||rawItems.length>500)return null;
+  const items:{id:string;label:string;done:boolean}[]=[];
+  const ids=new Set<string>();
+  for(const item of rawItems){
+    if(!item||typeof item!=="object"||typeof item.id!=="string"||typeof item.label!=="string"||typeof item.done!=="boolean")return null;
+    const itemId=cleanText(item.id,80),label=cleanText(item.label,180);
+    if(!itemId||!label||ids.has(itemId))return null;
+    ids.add(itemId);items.push({id:itemId,label,done:item.done});
+  }
+  return {name,items};
+}
+
+async function handleChecklistUse(request:Request,env:V1Env,auth:Auth,useId:string){
+  const use=await env.DB.prepare("SELECT u.*,c.project_id FROM global_project_checklist_uses u JOIN global_project_checklists c ON c.id=u.checklist_id WHERE u.id=?").bind(useId).first<Record<string,unknown>>();
+  if(!use)return fail("Utilisation introuvable.",404);
+  const project=await globalProjectContributor(env,auth,String(use.project_id));
+  if(!project||use.user_id!==auth.id)return fail("Utilisation introuvable.",404);
+  if(project?.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+  if(use.status!=="draft")return fail("Une utilisation terminée ne peut plus être modifiée.",409,"use_completed");
+  const input=await body(request);
+  if(typeof input?.updatedAt!=="string"||!input.updatedAt||input.updatedAt.length>80||Number.isNaN(Date.parse(input.updatedAt)))return fail("Actualisez l’utilisation avant de continuer.",400,"version_required");
+  if(request.method==="DELETE"){
+    const result=await env.DB.prepare("DELETE FROM global_project_checklist_uses WHERE id=? AND user_id=? AND status='draft' AND updated_at=?").bind(useId,auth.id,input.updatedAt).run();
+    return result.meta.changes?reply({id:useId,deleted:true}):fail("Cette utilisation a été modifiée. Actualisez-la.",409,"use_conflict");
+  }
+  if(request.method!=="PATCH")return fail("Méthode non autorisée.",405);
+  const validated=checklistInput(input);
+  if(!validated||!(input.status==="draft"||input.status==="completed"))return fail("Le nom et les éléments de l’utilisation sont obligatoires.",400,"validation_error");
+  const original=JSON.parse(String(use.items_json)) as {id:string;label:string;done:boolean}[];
+  if(original.length!==validated.items.length||original.some((item,index)=>item.id!==validated.items[index].id||item.label!==validated.items[index].label))return fail("Les éléments de cette utilisation ne peuvent pas être modifiés.",400,"invalid_use_items");
+  const updatedAt=new Date(Math.max(Date.now(),Date.parse(input.updatedAt)+1)).toISOString();
+  const completedAt=input.status==="completed"?updatedAt:null;
+  const result=await env.DB.prepare("UPDATE global_project_checklist_uses SET name=?,items_json=?,status=?,updated_at=?,completed_at=? WHERE id=? AND user_id=? AND status='draft' AND updated_at=?").bind(validated.name,JSON.stringify(validated.items),input.status,updatedAt,completedAt,useId,auth.id,input.updatedAt).run();
+  if(!result.meta.changes)return fail("Cette utilisation a été modifiée. Actualisez-la.",409,"use_conflict");
+  return reply({id:useId,name:validated.name,items:validated.items,status:input.status,updated_at:updatedAt,completed_at:completedAt});
 }
 
 async function updateGlobalProjectNote(request:Request,env:V1Env,auth:Auth,noteId:string){
-  const note=await env.DB.prepare("SELECT id,project_id,created_by FROM global_project_notes WHERE id=?").bind(noteId).first<{id:string;project_id:string|null;created_by:string}>();
+  const note=await env.DB.prepare("SELECT id,project_id,notebook_id,created_by FROM global_project_notes WHERE id=?").bind(noteId).first<{id:string;project_id:string|null;notebook_id:string|null;created_by:string}>();
   if(!note)return fail("Note introuvable.",404);
+  if(note.project_id&&!await globalProjectContributor(env,auth,note.project_id))return fail("Projet introuvable ou inaccessible.",404);
   if(request.method==="DELETE"){
     if(note.project_id){
       const project=await globalProjectContributor(env,auth,note.project_id);
@@ -775,7 +842,7 @@ async function updateGlobalProjectNote(request:Request,env:V1Env,auth:Auth,noteI
       if(target.status==="archived")return fail("Le projet de destination est archivé.",409,"project_archived");
       if(!await globalProjectDocumentPermission(env,auth,targetProjectId,"move"))return fail("Vous ne disposez pas du droit de déplacement dans le projet de destination.",403,"permission_move_required");
     }
-    await env.DB.prepare("UPDATE global_project_notes SET project_id=? WHERE id=?").bind(targetProjectId||null,noteId).run();
+    await env.DB.prepare("UPDATE global_project_notes SET project_id=?,notebook_id=? WHERE id=?").bind(targetProjectId||null,targetProjectId===note.project_id?note.notebook_id:null,noteId).run();
     return reply({id:noteId,project_id:targetProjectId||null});
   }
   if(note.created_by!==auth.id&&!auth.globalAdmin){
@@ -797,6 +864,15 @@ function validGlobalProjectDate(value:unknown){
 
 async function recordGlobalTaskEvent(env:V1Env,auth:Auth,projectId:string,taskId:string,eventType:string,summary:string,metadata?:Record<string,unknown>){
   await env.DB.prepare("INSERT INTO global_project_task_events (id,project_id,task_id,actor_user_id,event_type,summary,metadata_json) VALUES (?,?,?,?,?,?,?)").bind(id("gtevt"),projectId,taskId,auth.id,eventType,summary,metadata?JSON.stringify(metadata):null).run();
+}
+
+async function notifyTaskParties(env:V1Env,auth:Auth,projectId:string,taskId:string,title:string,message:string){
+  const task=await env.DB.prepare("SELECT t.title,t.created_by,t.assignee_user_id,p.created_by project_owner FROM global_project_tasks t JOIN global_projects p ON p.id=t.project_id WHERE t.id=? AND t.project_id=?").bind(taskId,projectId).first<{title:string;created_by:string;assignee_user_id:string|null;project_owner:string}>();
+  if(!task)return;
+  for(const userId of new Set([task.created_by,task.assignee_user_id].filter((value):value is string=>Boolean(value)&&value!==auth.id))){
+    const participant=await env.DB.prepare("SELECT status FROM global_project_participants WHERE project_id=? AND user_id=?").bind(projectId,userId).first<{status:string}>();
+    if(userId===task.project_owner||participant?.status==="accepted")await notify(env,userId,null,"global_task_updated",title,`${task.title} — ${message}`,`/global-projects/${projectId}`);
+  }
 }
 
 async function handleGlobalTaskDocument(request:Request,env:V1Env,auth:Auth,documentId?:string,action?:string){
@@ -996,6 +1072,100 @@ async function handleGlobalProjectDocuments(request:Request,env:V1Env,auth:Auth,
 }
 
 async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectId?:string,action?:string,taskId?:string,taskAction?:string){
+  if(projectId&&action==="checklists"&&taskId&&taskAction==="uses"){
+    const project=await globalProjectContributor(env,auth,projectId);
+    if(!project)return fail("Projet introuvable ou inaccessible.",404);
+    const checklist=await env.DB.prepare("SELECT id,name,items_json FROM global_project_checklists WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;name:string;items_json:string}>();
+    if(!checklist)return fail("Checklist introuvable.",404);
+    if(request.method==="GET"){
+      const rows=(await env.DB.prepare("SELECT id,user_id,user_name,name,items_json,status,created_at,updated_at,completed_at FROM global_project_checklist_uses WHERE checklist_id=? AND (status='completed' OR user_id=?) ORDER BY created_at DESC,id DESC").bind(taskId,auth.id).all<Record<string,unknown>>()).results;
+      return reply({uses:rows.map(({items_json,...row})=>({...row,items:JSON.parse(String(items_json))}))});
+    }
+    if(request.method==="POST"){
+      if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      const validated=checklistInput({name:checklist.name,items:JSON.parse(checklist.items_json)});
+      if(!validated)return fail("Les éléments de la checklist sont invalides.",500,"invalid_checklist");
+      const items=validated.items.map(item=>({...item,done:false})),useId=id("guse"),createdAt=now();
+      await env.DB.prepare("INSERT INTO global_project_checklist_uses (id,checklist_id,user_id,user_name,name,items_json,status,created_at,updated_at) VALUES (?,?,?,?,?,?,'draft',?,?)").bind(useId,taskId,auth.id,auth.name,"",JSON.stringify(items),createdAt,createdAt).run();
+      return reply({id:useId,user_id:auth.id,user_name:auth.name,name:"",items,status:"draft",created_at:createdAt,updated_at:createdAt,completed_at:null},201);
+    }
+    return fail("Méthode non autorisée.",405);
+  }
+  if(projectId&&action==="checklists"&&!taskId){
+    const project=await globalProjectContributor(env,auth,projectId);
+    if(!project)return fail("Projet introuvable ou inaccessible.",404);
+    if(request.method==="GET"){
+      const rows=(await env.DB.prepare("SELECT id,name,items_json,created_by,created_at,updated_at FROM global_project_checklists WHERE project_id=? ORDER BY created_at DESC").bind(projectId).all<Record<string,unknown>>()).results;
+      return reply({checklists:rows.map(row=>({...row,items:typeof row.items_json==="string"?JSON.parse(String(row.items_json)):[]}))});
+    }
+    if(request.method==="POST"){
+      if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      const validated=checklistInput(await body(request));
+      if(!validated)return fail("Le nom et les lignes de la checklist sont invalides.",400,"validation_error");
+      const {name,items}=validated;
+      const checklistId=id("gcheck"),updatedAt=now();
+      await env.DB.prepare("INSERT INTO global_project_checklists (id,project_id,name,items_json,created_by,updated_at) VALUES (?,?,?,?,?,?)").bind(checklistId,projectId,name,JSON.stringify(items),auth.id,updatedAt).run();
+      return reply({id:checklistId,name,items,updated_at:updatedAt},201);
+    }
+  }
+  if(projectId&&action==="checklists"&&taskId&&!taskAction&&request.method==="PATCH"){
+    const project=await globalProjectContributor(env,auth,projectId);
+    if(!project)return fail("Projet introuvable ou inaccessible.",404);
+    if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+    if(!await globalProjectPermission(env,auth,projectId,"modify"))return fail("Vous ne disposez pas du droit de modification.",403,"permission_modify_required");
+    const input=await body(request);
+    const validated=checklistInput(input);
+    if(!validated)return fail("Le nom et les lignes de la checklist sont invalides.",400,"validation_error");
+    if(typeof input?.updatedAt!=="string"||!input.updatedAt||input.updatedAt.length>80||Number.isNaN(Date.parse(input.updatedAt)))return fail("Actualisez la checklist avant de la modifier.",400,"version_required");
+    const updatedAt=new Date(Math.max(Date.now(),Date.parse(input.updatedAt)+1)).toISOString();
+    const result=await env.DB.prepare("UPDATE global_project_checklists SET name=?,items_json=?,updated_at=? WHERE id=? AND project_id=? AND updated_at=?").bind(validated.name,JSON.stringify(validated.items),updatedAt,taskId,projectId,input.updatedAt).run();
+    if(!result.meta.changes){
+      const existing=await env.DB.prepare("SELECT id FROM global_project_checklists WHERE id=? AND project_id=?").bind(taskId,projectId).first();
+      return existing?fail("Cette checklist a été modifiée. Actualisez-la avant de réessayer.",409,"checklist_conflict"):fail("Checklist introuvable.",404);
+    }
+    return reply({id:taskId,...validated,updated_at:updatedAt});
+  }
+  if(projectId&&action==="checklists"&&taskId&&request.method==="DELETE"){
+    const project=await globalProjectContributor(env,auth,projectId);
+    if(!project)return fail("Projet introuvable ou inaccessible.",404);
+    if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+    if(!await globalProjectPermission(env,auth,projectId,"delete"))return fail("Vous ne disposez pas du droit de suppression.",403,"permission_delete_required");
+    const result=await env.DB.prepare("DELETE FROM global_project_checklists WHERE id=? AND project_id=?").bind(taskId,projectId).run();
+    if(!result.meta.changes)return fail("Checklist introuvable.",404);
+    return reply({id:taskId,deleted:true});
+  }
+  if(projectId&&action==="checklists"&&taskId&&taskAction==="copy"){
+    const project=await globalProjectContributor(env,auth,projectId);
+    if(!project)return fail("Projet introuvable ou inaccessible.",404);
+    const checklist=await env.DB.prepare("SELECT id,name,items_json FROM global_project_checklists WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;name:string;items_json:string}>();
+    if(!checklist)return fail("Checklist introuvable.",404);
+    const copyId=id("pcheck");
+    await env.DB.prepare("INSERT INTO personal_project_checklists (id,owner_user_id,source_project_id,source_project_title,name,items_json) VALUES (?,?,?,?,?,?)").bind(copyId,auth.id,projectId,String(project.title),checklist.name,checklist.items_json).run();
+    return reply({id:copyId,name:checklist.name,source_project_id:projectId,source_project_title:project.title},201);
+  }
+  if(projectId&&action==="notebooks"){
+    const project=await globalProjectContributor(env,auth,projectId);
+    if(!project)return fail("Projet introuvable ou inaccessible.",404);
+    if(request.method==="GET"&&taskId&&taskAction==="notes"){
+      const notebook=await env.DB.prepare("SELECT id,name FROM global_project_notebooks WHERE id=? AND project_id=?").bind(taskId,projectId).first();
+      if(!notebook)return fail("Bloc-notes introuvable.",404);
+      const notes=(await env.DB.prepare("SELECT n.id,n.project_id,n.notebook_id,n.title,n.subject,n.description,n.created_by author_user_id,COALESCE(u.display_name,'Utilisateur retiré') author_name,n.created_at,COALESCE(n.status,'todo') status FROM global_project_notes n LEFT JOIN users u ON u.id=n.created_by WHERE n.project_id=? AND n.notebook_id=? ORDER BY n.created_at DESC,n.id DESC").bind(projectId,taskId).all()).results;
+      return reply({notebook,notes});
+    }
+    if(request.method==="GET"&&!taskId){
+      const rows=(await env.DB.prepare("SELECT id,name,created_by,created_at FROM global_project_notebooks WHERE project_id=? ORDER BY created_at").bind(projectId).all()).results;
+      return reply({notebooks:rows});
+    }
+    if(request.method==="POST"&&!taskId){
+      if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
+      const input=await body(request);
+      const name=cleanText(input?.name,120);
+      if(!name)return fail("Le nom du bloc-notes est obligatoire.",400,"validation_error");
+      const notebookId=id("gnbook");
+      await env.DB.prepare("INSERT INTO global_project_notebooks (id,project_id,name,created_by) VALUES (?,?,?,?)").bind(notebookId,projectId,name,auth.id).run();
+      return reply({id:notebookId,name},201);
+    }
+  }
   if(projectId&&action==="folders")return handleGlobalProjectFolders(request,env,auth,projectId,taskId);
   if(projectId&&action==="documents")return handleGlobalProjectDocuments(request,env,auth,projectId,taskId,taskAction);
   if(projectId&&action==="specification"){
@@ -1072,7 +1242,7 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
       const objective=cleanText(input?.objective,2000);
       const scheduledAt=cleanText(input?.scheduledAt,40);
       const sessionType=input?.sessionType==="milestone"?"milestone":"session";
-      const participantIds=Array.isArray(input?.participantIds)?input.participantIds.filter((value:unknown)=>typeof value==="string").slice(0,500):[];
+      const participantIds:string[]=Array.isArray(input?.participantIds)?[...new Set<string>(input.participantIds.filter((value:unknown):value is string=>typeof value==="string").slice(0,500))]:[];
       for(const participantId of participantIds){
         const participant=await env.DB.prepare("SELECT 1 ok FROM global_project_participants WHERE project_id=? AND user_id=?").bind(projectId,participantId).first();
         if(!participant)return fail("Participant invité introuvable dans ce projet.",404,"session_participant_not_found");
@@ -1081,7 +1251,15 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
       const date=new Date(scheduledAt);
       if(Number.isNaN(date.getTime()))return fail("Date de séance invalide.",400,"invalid_session_date");
       const sessionId=id("gsess");
-      await env.DB.prepare("INSERT INTO global_project_sessions (id,project_id,title,objective,scheduled_at,status,session_type,participant_ids,created_by) VALUES (?,?,?,?,?,?,?,?,?)").bind(sessionId,projectId,title,objective,scheduledAt,"planned",sessionType,JSON.stringify(participantIds),auth.id).run();
+      // Reminder timestamps represent their release time, not the session creation time.
+      const reminderAt=new Date(date.getTime()-60*60*1000).toISOString();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO global_project_sessions (id,project_id,title,objective,scheduled_at,status,session_type,participant_ids,created_by) VALUES (?,?,?,?,?,?,?,?,?)").bind(sessionId,projectId,title,objective,scheduledAt,"planned",sessionType,JSON.stringify(participantIds),auth.id),
+        ...participantIds.flatMap(participantId=>[
+          ...(participantId!==auth.id?[env.DB.prepare("INSERT INTO notifications (id,trade_id,user_id,kind,title,message,target_path) VALUES (?,?,?,?,?,?,?)").bind(id("not"),null,participantId,"global_session_assigned","Nouvelle séance attribuée",`${title} — ${date.toLocaleString("fr-CH")}`,`/global-projects/${projectId}`)]:[]),
+          ...(date.getTime()>Date.now()?[env.DB.prepare("INSERT INTO notifications (id,user_id,kind,title,message,target_path,created_at) VALUES (?,?,?,?,?,?,?)").bind(`session-reminder:${sessionId}:${participantId}`,participantId,"global_session_reminder","Séance prévue dans moins d’une heure",`« ${title} » commence bientôt.`,`/global-projects/${projectId}`,reminderAt)]:[]),
+        ]),
+      ]);
       return reply({id:sessionId,title,objective,scheduled_at:scheduledAt,status:"planned",session_type:sessionType,participant_ids:participantIds},201);
     }
     if(taskId&&taskAction==="report"&&request.method==="PATCH"){
@@ -1142,12 +1320,24 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     if(taskId&&!taskAction&&request.method==="PATCH"){
       if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
       if(!await globalProjectPermission(env,auth,projectId,"modify"))return fail("Vous ne disposez pas du droit de modification sur ce projet.",403,"permission_modify_required");
-      const session=await env.DB.prepare("SELECT id FROM global_project_sessions WHERE id=? AND project_id=?").bind(taskId,projectId).first();
+      const session=await env.DB.prepare("SELECT id,title,status,scheduled_at,participant_ids FROM global_project_sessions WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;title:string;status:string;scheduled_at:string;participant_ids:string}>();
       if(!session)return fail("Séance introuvable.",404);
       const input=await body(request);
       const status=cleanText(input?.status,20);
       if(!["planned","held","cancelled"].includes(status))return fail("Statut de séance invalide.",400,"invalid_session_status");
-      await env.DB.prepare("UPDATE global_project_sessions SET status=?,updated_at=? WHERE id=? AND project_id=?").bind(status,now(),taskId,projectId).run();
+      const participantIds:string[]=JSON.parse(session.participant_ids);
+      const scheduledAt=new Date(session.scheduled_at);
+      const currentParticipants=(await env.DB.prepare("SELECT user_id FROM global_project_participants WHERE project_id=?").bind(projectId).all<{user_id:string}>()).results;
+      const currentParticipantIds=new Set(currentParticipants.map(participant=>participant.user_id));
+      const statements=[env.DB.prepare("UPDATE global_project_sessions SET status=?,updated_at=? WHERE id=? AND project_id=?").bind(status,now(),taskId,projectId)];
+      if(status!==session.status){
+        for(const participantId of new Set(participantIds)){
+          if(status!=="planned")statements.push(env.DB.prepare("DELETE FROM notifications WHERE id=? AND user_id=? AND read_at IS NULL").bind(`session-reminder:${taskId}:${participantId}`,participantId));
+          else if(currentParticipantIds.has(participantId)&&scheduledAt.getTime()>Date.now())statements.push(env.DB.prepare("INSERT INTO notifications (id,user_id,kind,title,message,target_path,created_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING").bind(`session-reminder:${taskId}:${participantId}`,participantId,"global_session_reminder","Séance prévue dans moins d’une heure",`« ${session.title} » commence bientôt.`,`/global-projects/${projectId}`,new Date(scheduledAt.getTime()-60*60*1000).toISOString()));
+          if(currentParticipantIds.has(participantId)&&participantId!==auth.id)statements.push(env.DB.prepare("INSERT INTO notifications (id,user_id,kind,title,message,target_path) VALUES (?,?,?,?,?,?)").bind(id("not"),participantId,"global_session_updated","Séance modifiée",`« ${session.title} » : ${status==="cancelled"?"annulée":status==="held"?"terminée":"planifiée"}.`,`/global-projects/${projectId}`));
+        }
+      }
+      await env.DB.batch(statements);
       return reply({id:taskId,status});
     }
   }
@@ -1298,12 +1488,24 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     if(!project)return fail("Projet introuvable ou inaccessible.",404);
     if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
     if(!await globalProjectPermission(env,auth,projectId,"delete"))return fail("Vous ne disposez pas du droit de suppression sur ce projet.",403,"permission_delete_required");
-    const subject=await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;name:string}>();
+    let subjectId:string;
+    try{subjectId=decodeURIComponent(taskId)}catch{return fail("Identifiant de volet invalide.",400,"invalid_subject")}
+    let subject=await env.DB.prepare("SELECT id,name FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(subjectId,projectId).first<{id:string;name:string}>();
+    const legacyPrefix=`legacy-${projectId}-`;
+    if(!subject&&subjectId.startsWith(legacyPrefix)){
+      const legacyName=subjectId.slice(legacyPrefix.length);
+      const legacy=await env.DB.prepare("SELECT subject name FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?) LIMIT 1").bind(projectId,legacyName).first<{name:string}>();
+      if(legacy)subject={id:subjectId,name:legacy.name};
+    }
     if(!subject)return fail("Sujet introuvable.",404);
-    const task=await env.DB.prepare("SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?) LIMIT 1").bind(projectId,subject.name).first();
-    if(task)return fail("Un sujet ne peut être supprimé que lorsqu’il ne contient plus de tâches.",409,"subject_not_empty");
-    await env.DB.prepare("DELETE FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(taskId,projectId).run();
-    return reply({id:taskId,deleted:true});
+    const docs=(await env.DB.prepare("SELECT storage_key FROM global_project_documents WHERE project_id=? AND source_kind='task' AND source_id IN (SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?)) UNION SELECT storage_key FROM global_project_task_documents WHERE project_id=? AND task_id IN (SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?))").bind(projectId,projectId,subject.name,projectId,projectId,subject.name).all<{storage_key:string}>()).results;
+    if(docs.length)await env.BUCKET.delete(docs.map(document=>document.storage_key));
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM global_project_documents WHERE project_id=? AND source_kind='task' AND source_id IN (SELECT id FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?))").bind(projectId,projectId,subject.name),
+      env.DB.prepare("DELETE FROM global_project_tasks WHERE project_id=? AND lower(subject)=lower(?)").bind(projectId,subject.name),
+      env.DB.prepare("DELETE FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(subjectId,projectId),
+    ]);
+    return reply({id:subjectId,deleted:true});
   }
   if(request.method==="POST"&&projectId&&action==="task-subjects"){
     const project=await globalProjectContributor(env,auth,projectId);
@@ -1320,16 +1522,19 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
   if(request.method==="POST"&&!projectId){
     if(!auth.globalAdmin)return fail("Accès réservé à l’Admin Eurêka.",403,"forbidden");
     const input=await body(request);
+    const projectNumber=cleanText(input?.projectNumber,80);
     const title=cleanText(input?.title,160);
     const summary=cleanText(input?.summary,3000);
-    if(!title||!summary||!Array.isArray(input?.participantIds))return fail("Nom, résumé et participants obligatoires.",400,"validation_error");
+    if(!projectNumber||!title||!summary||!Array.isArray(input?.participantIds))return fail("N° de projet, nom, résumé et participants obligatoires.",400,"validation_error");
+    const existingNumber=await env.DB.prepare("SELECT id FROM global_projects WHERE project_number=? COLLATE NOCASE").bind(projectNumber).first();
+    if(existingNumber)return fail("Ce numéro de projet est déjà utilisé.",409,"project_number_duplicate");
     const participantIds=[...new Set((input.participantIds as unknown[]).map(value=>typeof value==="string"?cleanText(value,80):"").filter(value=>value&&value!==auth.id))];
     if(!participantIds.length||participantIds.length>50)return fail("Sélectionnez entre 1 et 50 autres participants.",400,"invalid_participants");
     const activeUsers=(await env.DB.prepare(`SELECT id,display_name FROM users WHERE status='active' AND id IN (${participantIds.map(()=>"?").join(",")})`).bind(...participantIds).all<{id:string;display_name:string}>()).results;
     if(activeUsers.length!==participantIds.length)return fail("Un ou plusieurs participants ne sont plus actifs.",409,"participant_unavailable");
     const projectIdNew=id("gprj");
     const statements=[
-      env.DB.prepare("INSERT INTO global_projects (id,title,summary,status,created_by) VALUES (?,?,?,'pending',?)").bind(projectIdNew,title,summary,auth.id),
+      env.DB.prepare("INSERT INTO global_projects (id,project_number,title,summary,status,created_by) VALUES (?,?,?,?,'pending',?)").bind(projectIdNew,projectNumber,title,summary,auth.id),
       env.DB.prepare("INSERT INTO global_project_participants (project_id,user_id,status,accepted_at) VALUES (?,?,'accepted',?)").bind(projectIdNew,auth.id,now()),
       ...activeUsers.flatMap(participant=>[
         env.DB.prepare("INSERT INTO global_project_participants (project_id,user_id,status) VALUES (?,?,'pending')").bind(projectIdNew,participant.id),
@@ -1374,8 +1579,8 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     await env.DB.batch([
       env.DB.prepare("INSERT INTO global_project_tasks (id,project_id,title,subject,description,due_at,assignee_user_id,priority,created_by) VALUES (?,?,?,?,?,?,?,?,?)").bind(newTaskId,projectId,title,subject,description,dueAt,assigneeUserId||null,priority,auth.id),
       env.DB.prepare("INSERT INTO global_project_task_events (id,project_id,task_id,actor_user_id,event_type,summary,metadata_json) VALUES (?,?,?,?,'created',?,?)").bind(id("gtevt"),projectId,newTaskId,auth.id,`Tâche créée : ${title} · Priorité ${priority} · ${assigneeName?`attribuée à ${assigneeName}`:"libre à prendre"}`,JSON.stringify({subject,priority,assigneeUserId:assigneeUserId||null})),
+      ...(assigneeUserId?[env.DB.prepare("INSERT INTO notifications (id,user_id,kind,title,message,target_path) VALUES (?,?,?,?,?,?)").bind(id("not"),assigneeUserId,"global_task_assigned","Nouvelle tâche attribuée",title,`/global-projects/${projectId}`)]:[]),
     ]);
-    if(assigneeUserId&&assigneeUserId!==auth.id)await notify(env,assigneeUserId,null,"global_task_assigned","Nouvelle tâche attribuée",title,`/global-projects/${projectId}`);
     return reply({id:newTaskId,title,subject,description,due_at:dueAt,assignee_user_id:assigneeUserId||null,status:"todo",priority},201);
   }
   if(request.method==="POST"&&projectId&&action==="tasks"&&taskId&&taskAction==="claim"){
@@ -1388,6 +1593,7 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     const result=await env.DB.prepare("UPDATE global_project_tasks SET assignee_user_id=?,updated_at=? WHERE id=? AND project_id=? AND assignee_user_id IS NULL").bind(auth.id,now(),taskId,projectId).run();
     if(!result.meta.changes)return fail("Cette tâche vient d’être prise par une autre personne.",409,"task_already_assigned");
     await recordGlobalTaskEvent(env,auth,projectId,taskId,"claimed",`${auth.name} a pris cette tâche.`);
+    await notifyTaskParties(env,auth,projectId,taskId,"Tâche prise en charge",`${auth.name} a pris cette tâche.`);
     return reply({id:taskId,assignee_user_id:auth.id});
   }
   if(request.method==="POST"&&projectId&&action==="tasks"&&taskId&&taskAction==="activity"){
@@ -1400,6 +1606,7 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     const comment=cleanText(input?.comment,4000);
     if(!comment)return fail("Le commentaire ne peut pas être vide.",400,"empty_comment");
     await recordGlobalTaskEvent(env,auth,projectId,taskId,"comment",comment);
+    await notifyTaskParties(env,auth,projectId,taskId,"Nouveau commentaire sur une tâche",`${auth.name} a ajouté un commentaire.`);
     return reply({id:taskId,created:true},201);
   }
   if(request.method==="POST"&&projectId&&action==="tasks"&&taskId&&taskAction==="documents"){
@@ -1428,13 +1635,14 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
       await env.BUCKET.delete(key);
       throw error;
     }
+    await notifyTaskParties(env,auth,projectId,taskId,"Nouveau document sur une tâche",`${auth.name} a ajouté un document.`);
     return reply({id:documentId,original_name:original,download_url:`/api/v1/global-project-documents/${documentId}/download`},201);
   }
   if(request.method==="PATCH"&&projectId&&action==="tasks"&&taskId){
     const project=await globalProjectContributor(env,auth,projectId);
     if(!project)return fail("Projet introuvable ou inaccessible.",404);
     if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
-    const task=await env.DB.prepare("SELECT id,status,priority,created_by,assignee_user_id FROM global_project_tasks WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;status:string;priority:string;created_by:string;assignee_user_id:string|null}>();
+    const task=await env.DB.prepare("SELECT id,title,status,priority,created_by,assignee_user_id FROM global_project_tasks WHERE id=? AND project_id=?").bind(taskId,projectId).first<{id:string;title:string;status:string;priority:string;created_by:string;assignee_user_id:string|null}>();
     if(!task)return fail("Tâche introuvable.",404);
     const granted=await globalProjectPermission(env,auth,projectId,"modify");
     if(!granted&&task.created_by!==auth.id&&task.assignee_user_id!==auth.id)return fail("Vous ne disposez pas du droit de modification sur ce projet.",403,"permission_modify_required");
@@ -1458,6 +1666,7 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
       }
     }
     if(statements.length)await env.DB.batch(statements);
+    if(statements.length)await notifyTaskParties(env,auth,projectId,taskId,"Tâche modifiée",`${auth.name} a modifié la tâche.`);
     return reply({id:taskId,status:Object.hasOwn(input,"status")?cleanText(input.status,20):task.status,priority:Object.hasOwn(input,"priority")?cleanText(input.priority,20):task.priority});
   }
   if(request.method==="POST"&&projectId&&action==="accept"){
@@ -1631,6 +1840,41 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="quotes")return handleQuotes(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="global-notes"&&parts[1])return updateGlobalProjectNote(request,env,auth,parts[1]);
     if(parts[0]==="global-notes")return createGlobalProjectNote(request,env,auth);
+    if(parts[0]==="project-tools"&&request.method==="GET"){
+      const scope=auth.globalAdmin?"(p.is_example=0 OR p.created_by=?)":"(p.created_by=? OR EXISTS (SELECT 1 FROM global_project_participants participant WHERE participant.project_id=p.id AND participant.user_id=? AND participant.status='accepted'))";
+      const bindings=auth.globalAdmin?[auth.id]:[auth.id,auth.id];
+      const [notebooks,checklists]=await Promise.all([
+        env.DB.prepare(`SELECT n.id,n.name,p.id project_id,p.title project_title FROM global_project_notebooks n JOIN global_projects p ON p.id=n.project_id WHERE ${scope} ORDER BY p.title,n.name,n.id`).bind(...bindings).all(),
+        env.DB.prepare(`SELECT c.id,c.name,p.id project_id,p.title project_title FROM global_project_checklists c JOIN global_projects p ON p.id=c.project_id WHERE ${scope} ORDER BY p.title,c.name,c.id`).bind(...bindings).all(),
+      ]);
+      return reply({notebooks:notebooks.results,checklists:checklists.results});
+    }
+    if(parts[0]==="personal-checklists"){
+      if(request.method==="GET"&&!parts[1]){
+        const rows=(await env.DB.prepare("SELECT id,source_project_id,source_project_title,name,items_json,created_at FROM personal_project_checklists WHERE owner_user_id=? ORDER BY created_at DESC").bind(auth.id).all<Record<string,unknown>>()).results;
+        return reply({checklists:rows.map(row=>({...row,items:typeof row.items_json==="string"?JSON.parse(String(row.items_json)):[]}))});
+      }
+      if((request.method==="POST"&&!parts[1])||(request.method==="PATCH"&&parts[1])){
+        const validated=checklistInput(await body(request));
+        if(!validated)return fail("Le nom et les lignes de la checklist sont invalides.",400,"validation_error");
+        const {name,items}=validated;
+        if(request.method==="POST"){
+          const checklistId=id("pcheck");
+          await env.DB.prepare("INSERT INTO personal_project_checklists (id,owner_user_id,name,items_json) VALUES (?,?,?,?)").bind(checklistId,auth.id,name,JSON.stringify(items)).run();
+          return reply({id:checklistId,name,items},201);
+        }
+        const result=await env.DB.prepare("UPDATE personal_project_checklists SET name=?,items_json=? WHERE id=? AND owner_user_id=?").bind(name,JSON.stringify(items),parts[1],auth.id).run();
+        if(!result.meta.changes)return fail("Checklist introuvable.",404);
+        return reply({id:parts[1],name,items});
+      }
+      if(request.method==="DELETE"&&parts[1]){
+        const result=await env.DB.prepare("DELETE FROM personal_project_checklists WHERE id=? AND owner_user_id=?").bind(parts[1],auth.id).run();
+        if(!result.meta.changes)return fail("Checklist introuvable.",404);
+        return reply({id:parts[1],deleted:true});
+      }
+      return fail("Méthode non autorisée.",405);
+    }
+    if(parts[0]==="checklist-uses"&&parts[1])return handleChecklistUse(request,env,auth,parts[1]);
     if(parts[0]==="global-projects")return handleGlobalProjects(request,env,auth,parts[1],parts[2],parts[3],parts[4]);
     if(parts[0]==="global-project-documents")return handleGlobalTaskDocument(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="global-project-task-documents")return handleGlobalTaskDocument(request,env,auth,parts[1],parts[2]);
@@ -1642,6 +1886,7 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="milestones"&&parts[1])return handleMilestones(request,env,auth,undefined,parts[1]);
     if(parts[0]==="documents")return handleDocuments(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="notifications")return handleNotifications(request,env,auth,parts[1]);
+    if(parts[0]==="global-project-milestones"&&parts[1])return handleGlobalMilestoneUpdate(request,env,auth,parts[1]);
     if(parts[0]==="invoices"&&parts[1])return handleInvoices(request,env,auth,parts[1]);
     if(parts[0]==="account-requests")return handleAccountRequest(request,env,auth);
     if(parts[0]==="account"&&parts[1]==="profile")return handleProfile(request,env,auth);

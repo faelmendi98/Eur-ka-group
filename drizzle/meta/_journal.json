@@ -92,6 +92,27 @@
       "when": 1796500004000,
       "tag": "0012_global_project_file_explorer",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796500005000,
+      "tag": "0013_project_number_toolbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796500006000,
+      "tag": "0014_notification_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796500007000,
+      "tag": "0015_project_checklist_uses",
+      "breakpoints": true
     }
   ]
 }
