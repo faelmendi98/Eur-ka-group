@@ -1684,7 +1684,7 @@ function SharedDocumentsFlow({ folders }: { folders: SharedFolder[] }) { const [
 
 function LegalLinks(){const[opened,setOpened]=useState<{title:string;content:string;status:string}|null>(null);const open=async(kind:string)=>{const response=await fetch("/api/v1/legal");if(!response.ok)return;const data=await response.json();const document=data.documents?.find((item:{kind:string})=>item.kind===kind);if(document)setOpened(document)};return <><div className="legal-links"><button onClick={()=>void open("legal_notice")}>Mentions légales</button><button onClick={()=>void open("privacy")}>Confidentialité</button><button onClick={()=>void open("terms_of_use")}>CGU</button><button onClick={()=>void open("support")}>Support</button></div>{opened&&<div className="modal-backdrop" onMouseDown={()=>setOpened(null)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>{opened.status==="draft_legal_review"?"PROJET À VALIDER JURIDIQUEMENT":"DOCUMENT EN VIGUEUR"}</span><h2>{opened.title}</h2></div><button onClick={()=>setOpened(null)}>×</button></div><p>{opened.content}</p><div className="modal-actions"><button className="primary" onClick={()=>setOpened(null)}>Fermer</button></div></section></div>}</>}
 
-function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, onRefresh }: { status:"loading"|"anonymous"|"no-access"|"error"; identity?:{name:string;email:string}; trades:PlatformTrade[]; pendingInfo?:{kind:"admin"|"membership";label:string}; error?:string; onRefresh:()=>Promise<void> }) {
+function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, onRefresh }: { status:"loading"|"anonymous"|"no-access"|"error"; identity?:{name:string;email:string}; trades:PlatformTrade[]; pendingInfo?:{kind:"admin"|"membership";label:string}; error?:string; onRefresh:(summary?:any)=>Promise<void> }) {
   const [mode,setMode]=useState<"login"|"register"|"admin-register"|"forgot"|"reset">("login");const [emailValue,setEmailValue]=useState("");const [password,setPassword]=useState("");const [newPassword,setNewPassword]=useState("");const [displayName,setDisplayName]=useState("");const [invitationCode,setInvitationCode]=useState("");const [resetCode,setResetCode]=useState("");const [inviteRefreshToken,setInviteRefreshToken]=useState("");const [isInviteActivation,setIsInviteActivation]=useState(false);
   const [publicTrades,setPublicTrades]=useState<PlatformTrade[]>(trades);const [tradeId,setTradeId]=useState(""); const [requestedRole,setRequestedRole]=useState<"freelance"|"mandataire">("freelance"); const [message,setMessage]=useState(""); const [file,setFile]=useState<File|null>(null); const [sending,setSending]=useState(false); const [feedback,setFeedback]=useState("");
   useEffect(()=>{const fragment=new URLSearchParams(window.location.hash.slice(1));const accessToken=fragment.get("access_token");const authType=fragment.get("type");if((authType==="recovery"||authType==="invite")&&accessToken){setResetCode(accessToken);setIsInviteActivation(authType==="invite");if(authType==="invite")setInviteRefreshToken(fragment.get("refresh_token")||"");setMode("reset");window.history.replaceState(null,"",`${window.location.pathname}${window.location.search}`);return}if(fragment.get("error_code")==="otp_expired"){setFeedback("Ce lien d’invitation est expiré ou a déjà été utilisé. Demandez un nouvel e-mail d’invitation.");window.history.replaceState(null,"",`${window.location.pathname}${window.location.search}`);return}if(authType==="signup"&&accessToken){const refreshToken=fragment.get("refresh_token");const expiresIn=Number(fragment.get("expires_in"));void fetch("/api/v1/auth/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({accessToken,refreshToken,expiresIn})}).then(async response=>{if(!response.ok){const result=await response.json().catch(()=>({}));setFeedback(result.error||"Impossible de confirmer votre adresse e-mail.");return}window.history.replaceState(null,"",`${window.location.pathname}${window.location.search}`);onRefresh()}).catch(()=>setFeedback("Le service de confirmation est indisponible."))}},[onRefresh]);
@@ -1697,12 +1697,12 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
     const payload=mode==="login"?{email:emailValue,password}:mode==="register"?{email:emailValue,password,name:displayName}:mode==="admin-register"?{email:emailValue,password,name:displayName,invitationCode}:mode==="forgot"?{email:emailValue}:{code:resetCode,password:newPassword};
     let requestBody:BodyInit=JSON.stringify(payload);let requestHeaders:HeadersInit={"content-type":"application/json"};
     if(mode==="register"){const form=new FormData();form.set("email",emailValue);form.set("password",password);form.set("name",displayName);form.set("tradeId",tradeId);form.set("role",requestedRole);form.set("message",message);if(file)form.set("file",file);requestBody=form;requestHeaders={}}
-    const response=await fetch(`/api/v1/auth/${path}`,{method:"POST",headers:requestHeaders,body:requestBody});const raw=await response.text();let result:{error?:string;resetCode?:string;message?:string}={};try{result=raw?JSON.parse(raw):{}}catch{result={error:"Le service de connexion a rencontré un problème. Réessayez dans un instant."}}
+    const response=await fetch(`/api/v1/auth/${path}`,{method:"POST",headers:requestHeaders,body:requestBody});const raw=await response.text();let result:{error?:string;resetCode?:string;message?:string;session?:any}={};try{result=raw?JSON.parse(raw):{}}catch{result={error:"Le service de connexion a rencontré un problème. Réessayez dans un instant."}}
     if(!response.ok){setSending(false);setFeedback(result.error||"Action impossible.");return}
     if(mode==="forgot"){setSending(false);setFeedback(result.message||"Si ce compte existe, un e-mail de réinitialisation a été envoyé.");setMode("reset");return}
     if(mode==="reset"){if(isInviteActivation&&inviteRefreshToken){const sessionResponse=await fetch("/api/v1/auth/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({accessToken:resetCode,refreshToken:inviteRefreshToken,expiresIn:3600})});if(!sessionResponse.ok){const sessionResult=await sessionResponse.json().catch(()=>({}));setSending(false);setFeedback(sessionResult.error||"Mot de passe défini, mais la connexion n’a pas pu être activée. Réessayez de vous connecter.");return}setSending(false);setIsInviteActivation(false);setInviteRefreshToken("");setNewPassword("");onRefresh();return}setSending(false);setFeedback("Mot de passe modifié. Vous pouvez vous connecter.");setPassword("");setNewPassword("");setMode("login");return}
     if(mode==="register"){setSending(false);setFeedback(result.message||"Un e-mail de confirmation vous a été envoyé.");setMode("login");setPassword("");setFile(null);return}
-    await onRefresh();setSending(false);
+    await onRefresh(result.session);setSending(false);
   };
   const submit=async()=>{setSending(true);setFeedback("");if(await submitMembership()){setFeedback("Votre demande a été transmise à l’Admin Métier.");setFile(null);onRefresh()}setSending(false)};
   if(status==="loading")return <main className="login-screen"><section className="login-card"><EurekaLogo/><span>EURÊKA GROUP · V1 PRIVÉE</span><h1>Chargement sécurisé…</h1><p>Vérification de votre session et de vos autorisations.</p></section></main>;
@@ -7104,19 +7104,25 @@ function Application() {
       setAccent(v.accent || "#d69b3a");
     }
   }, []);
-  const loadSession=useCallback(async()=>{
+  const loadSession=useCallback(async(summary?:any)=>{
     setActionMessage("");
     let sessionReady=false;
     try{
-      const summaryResponse=await fetch("/api/v1/session/summary",{cache:"no-store"});
-      if(summaryResponse.status===401){setCurrentUser(null);setPendingInfo(undefined);setAccessStatus("anonymous");return}
-      const summary=await summaryResponse.json();if(!summaryResponse.ok)throw new Error(summary.error||"Session indisponible");
-      setIdentity({name:summary.currentUser.name,email:summary.currentUser.email});
-      const summaryMembership=summary.memberships?.[0];
-      const summaryTrade=summary.trades?.find((trade:any)=>trade.id===summaryMembership?.trade_id);
-      const summaryUser:PlatformUser|undefined=summary.currentUser.globalAdmin?{id:summary.currentUser.id,email:summary.currentUser.email,eurekaEmail:summary.currentUser.eurekaEmail,name:summary.currentUser.name,role:"Admin Eurêka",tradeId:"all-trades",tradeName:"Tous les métiers"}:summaryMembership?{id:summary.currentUser.id,membershipId:summaryMembership.id,email:summary.currentUser.email,eurekaEmail:summary.currentUser.eurekaEmail,name:summary.currentUser.name,role:roleLabels[summaryMembership.role]||"Freelance",tradeId:summaryMembership.trade_id,tradeName:summaryTrade?.name||"Métier",projectClass:summaryMembership.project_class||undefined,credits:summaryMembership.credits,note:summaryMembership.rating}:undefined;
-      if(!summaryUser){const ownRequest=summary.membershipRequests?.[0];const adminPending=summary.pendingAdminInvitation;setPendingInfo(adminPending?{kind:"admin",label:adminPending.role==="admin_eureka"?"Admin global":"Admin métier · "+(adminPending.trade_name||"")}:ownRequest?{kind:"membership",label:`${roleLabels[ownRequest.requested_role]} · ${ownRequest.trade_name}`} : undefined);setCurrentUser(null);setAccessStatus("no-access");return}
+      let currentSummary=summary;
+      if(!currentSummary){
+        const summaryResponse=await fetch("/api/v1/session/summary",{cache:"no-store"});
+        if(summaryResponse.status===401){setCurrentUser(null);setPendingInfo(undefined);setAccessStatus("anonymous");return}
+        currentSummary=await summaryResponse.json();
+        if(!summaryResponse.ok)throw new Error(currentSummary.error||"Session indisponible");
+      }
+      setIdentity({name:currentSummary.currentUser.name,email:currentSummary.currentUser.email});
+      const summaryMembership=currentSummary.memberships?.[0];
+      const summaryTrade=currentSummary.trades?.find((trade:any)=>trade.id===summaryMembership?.trade_id);
+      const summaryUser:PlatformUser|undefined=currentSummary.currentUser.globalAdmin?{id:currentSummary.currentUser.id,email:currentSummary.currentUser.email,eurekaEmail:currentSummary.currentUser.eurekaEmail,name:currentSummary.currentUser.name,role:"Admin Eurêka",tradeId:"all-trades",tradeName:"Tous les métiers"}:summaryMembership?{id:currentSummary.currentUser.id,membershipId:summaryMembership.id,email:currentSummary.currentUser.email,eurekaEmail:currentSummary.currentUser.eurekaEmail,name:currentSummary.currentUser.name,role:roleLabels[summaryMembership.role]||"Freelance",tradeId:summaryMembership.trade_id,tradeName:summaryTrade?.name||"Métier",projectClass:summaryMembership.project_class||undefined,credits:summaryMembership.credits,note:summaryMembership.rating}:undefined;
+      if(!summaryUser){const ownRequest=currentSummary.membershipRequests?.[0];const adminPending=currentSummary.pendingAdminInvitation;setPendingInfo(adminPending?{kind:"admin",label:adminPending.role==="admin_eureka"?"Admin global":"Admin métier · "+(adminPending.trade_name||"")}:ownRequest?{kind:"membership",label:`${roleLabels[ownRequest.requested_role]} · ${ownRequest.trade_name}`} : undefined);setCurrentUser(null);setAccessStatus("no-access");return}
       setPendingInfo(undefined);setCurrentUser(summaryUser);setFreelancer({name:summaryUser.name,projectClass:summaryUser.projectClass||"D",credits:summaryUser.credits||0,note:summaryUser.note||0});setAccessStatus("ready");sessionReady=true;
+      void (async()=>{
+        try{
       const response=await fetch("/api/v1/session/details",{cache:"no-store"});
       if(response.status===401){setCurrentUser(null);setPendingInfo(undefined);setAccessStatus("anonymous");return}
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Session indisponible");
@@ -7175,6 +7181,9 @@ function Application() {
       setMembershipRequests((data.membershipRequests||[]).map((request:any)=>{const document=docFor("membership_request_id",request.id);return{id:request.id,name:request.display_name,requestedRole:roleLabels[request.requested_role] as "Freelance"|"Mandataire",tradeId:request.trade_id,tradeName:request.trade_name,document:{id:document?.id||"",name:"Document d’adhésion",description:"Pièce transmise",fileName:document?.original_name||"Document non joint",url:document?.download_url||"#"}}}));
       const mapFolders=(audience:"freelance"|"mandataire"):(SharedFolder[])=>(data.shareFolders||[]).filter((folder:any)=>folder.audience===audience).map((folder:any)=>({id:folder.id,name:folder.name,documents:(data.shareDocuments||[]).filter((doc:any)=>doc.share_folder_id===folder.id).map((doc:any)=>({id:doc.id,name:doc.original_name.replace(/\.[^.]+$/,"")||doc.original_name,description:"Document publié par l’Admin Métier",fileName:doc.original_name,url:doc.download_url}))}));
       setFreelanceFolders(mapFolders("freelance"));setMandataireFolders(mapFolders("mandataire"));setAccessStatus("ready");
+        }catch(error){setActionMessage("Connexion établie. Le chargement de vos données détaillées continue.")}
+      })();
+      return;
     }catch(error){if(sessionReady){setActionMessage("Connexion établie. Le chargement de vos données détaillées continue.");return}setCurrentUser(null);setAccessStatus("error");setActionMessage(error instanceof Error?error.message:"Impossible de charger la plateforme.")}
   },[]);
   useEffect(()=>{void loadSession()},[loadSession]);
@@ -7625,7 +7634,7 @@ function Application() {
   const validateTradeSetting=(id:string)=>{void runAction(`/api/v1/trade-settings/${id}/validate`,{method:"PATCH",headers:{"content-type":"application/json"},body:"{}"})};
   const addMilestone=(projectId:string,title:string,dueAt?:string)=>{if(localProjectSimulation&&projectId===localDemoProjectId){setLocalDemoMilestones(items=>[...items,{id:`SIM-JALON-${Date.now()}`,projectId,title,dueAt,status:"planned"}]);return}void runAction(`/api/v1/projects/${projectId}/milestones`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({title,dueAt})})};
   const milestoneStatus=(id:string,status:string)=>{if(localProjectSimulation&&id.startsWith("SIM-JALON-")){setLocalDemoMilestones(items=>items.map(item=>item.id===id?{...item,status}:item));return}void runAction(`/api/v1/milestones/${id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status})})};
-  if (!currentUser) return <ProductionAccessScreen status={accessStatus==="ready"?"error":accessStatus} identity={identity} trades={trades} pendingInfo={pendingInfo} error={actionMessage} onRefresh={()=>loadSession()}/>;
+  if (!currentUser) return <ProductionAccessScreen status={accessStatus==="ready"?"error":accessStatus} identity={identity} trades={trades} pendingInfo={pendingInfo} error={actionMessage} onRefresh={summary=>loadSession(summary)}/>;
   const viewedUser = localProjectSimulation
     ? role === "Admin métier"
       ? { id: localDemoAdminId, name: "Alex Martin", role: "Admin métier" as const, tradeId: localDemoTradeId, tradeName: "R&D Horlogerie — Simulation", status: "active" }
