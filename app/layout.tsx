@@ -17,6 +17,7 @@ import "./share-upload.css";
 import "./admin-mvp.css";
 import "./readability.css";
 import "./global-typography.css";
+import "./landing.css";
 
 export const metadata: Metadata = {
   title: "Eurêka Group — MVP Documents",
