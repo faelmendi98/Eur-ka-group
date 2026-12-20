@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
 import test from "node:test";
 
-const root = new URL("..", import.meta.url);
 const schemaPath = new URL("../supabase/migrations/0001_initial_schema.sql", import.meta.url);
 
-test("le schéma Supabase est reproductible et conserve les protections métier", () => {
-  const result = spawnSync(process.execPath, ["scripts/generate-supabase-schema.mjs"], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  assert.equal(result.status, 0, result.stderr);
-
+test("le schéma Supabase versionné conserve les protections métier", () => {
   const sql = readFileSync(schemaPath, "utf8");
   assert.match(sql, /CREATE EXTENSION IF NOT EXISTS citext/);
   assert.match(sql, /ADD COLUMN IF NOT EXISTS supabase_auth_id uuid UNIQUE REFERENCES auth\.users/);

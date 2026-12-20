@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHandler } from "../netlify/functions/v1.mjs";
 import {
-  createD1Compatibility,
+  createSqlCompatibility,
   createSupabaseBucket,
   postgresStatement,
 } from "../netlify/functions/supabase-runtime.mjs";
@@ -542,7 +542,7 @@ test("business endpoints reject requests without a Supabase session", async () =
   assert.equal(JSON.parse(result.body).code, "authentication_required");
 });
 
-test("D1 query adapter translates placeholders and SQLite conflict syntax", async () => {
+test("SQL query adapter translates placeholders and conflict syntax", async () => {
   assert.equal(
     postgresStatement("INSERT OR IGNORE INTO global_roles (user_id, role) VALUES (?, '?')"),
     "INSERT INTO global_roles (user_id, role) VALUES ($1, '?') ON CONFLICT DO NOTHING",
@@ -553,7 +553,7 @@ test("D1 query adapter translates placeholders and SQLite conflict syntax", asyn
   );
 });
 
-test("D1 batch adapter runs statements inside a PostgreSQL transaction", async () => {
+test("SQL batch adapter runs statements inside a PostgreSQL transaction", async () => {
   const executed = [];
   const executor = {
     async unsafe(statement, values) {
@@ -569,7 +569,7 @@ test("D1 batch adapter runs statements inside a PostgreSQL transaction", async (
       return result;
     },
   });
-  const database = createD1Compatibility(sql);
+  const database = createSqlCompatibility(sql);
   const results = await database.batch([
     database.prepare("INSERT INTO users (id) VALUES (?)").bind("user-1"),
     database.prepare("UPDATE users SET status=? WHERE id=?").bind("active", "user-1"),
@@ -584,7 +584,7 @@ test("D1 batch adapter runs statements inside a PostgreSQL transaction", async (
   assert.deepEqual(results.map((entry) => entry.meta.changes), [1, 1]);
 });
 
-test("D1 adapter serializes queries and continues after errors", async () => {
+test("SQL adapter serializes queries and continues after errors", async () => {
   let active = 0;
   let peak = 0;
   const sql = {
@@ -597,7 +597,7 @@ test("D1 adapter serializes queries and continues after errors", async () => {
       return [{ ok: true }];
     },
   };
-  const database = createD1Compatibility(sql);
+  const database = createSqlCompatibility(sql);
   const results = await Promise.allSettled(["SELECT 1", "FAIL", "SELECT 2", "SELECT 3"].map(query => database.prepare(query).all()));
   assert.equal(peak, 1);
   assert.deepEqual(results.map(result => result.status), ["fulfilled", "rejected", "fulfilled", "fulfilled"]);
