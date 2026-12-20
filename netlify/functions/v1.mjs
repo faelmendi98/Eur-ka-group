@@ -530,6 +530,73 @@ export function createHandler({
       }
       const authUser = await authResponse.json();
 
+      if (route === "/admin-accounts" && httpMethod === "POST") {
+        const [current] = await sql.unsafe("SELECT u.id FROM public.users u JOIN public.global_roles gr ON gr.user_id=u.id AND gr.role='admin_eureka' WHERE u.supabase_auth_id=$1 AND u.status='active' LIMIT 1", [authUser.id]);
+        if (!current) return fail(403, "Accès réservé à l’Admin Eurêka.", "forbidden");
+        const input = parseBody(event);
+        const firstName = typeof input?.firstName === "string" ? input.firstName.trim() : "";
+        const lastName = typeof input?.lastName === "string" ? input.lastName.trim() : "";
+        const address = typeof input?.address === "string" ? input.address.trim() : "";
+        const localPart = typeof input?.localPart === "string" ? input.localPart.trim().toLowerCase() : "";
+        const password = typeof input?.password === "string" ? input.password : "";
+        if (!firstName || firstName.length > 60 || !lastName || lastName.length > 60 || !address || address.length > 500 || !/^[a-z0-9]+(?:[._-][a-z0-9]+)*$/.test(localPart) || localPart.length > 64 || password.length < 10 || password.length > 128 || !/\d/.test(password)) {
+          return fail(400, "Vérifiez les informations, l’identifiant et le mot de passe (10 caractères et un chiffre minimum).", "validation_error");
+        }
+        const accountEmail = `${localPart}@eureka-group.ch`;
+        const [existing] = await sql.unsafe("SELECT id FROM public.users WHERE email=$1 OR eureka_email=$1 LIMIT 1", [accountEmail]);
+        if (existing) return fail(409, "Cette adresse est déjà utilisée.", "duplicate_account");
+        const displayName = `${firstName} ${lastName}`;
+        const created = await fetchImpl(new URL("/auth/v1/admin/users", baseUrl), {
+          method: "POST",
+          headers: { apikey: serviceKey, authorization: "B" + "earer " + serviceKey, "content-type": "application/json" },
+          body: JSON.stringify({ email: accountEmail, password, email_confirm: true, user_metadata: { display_name: displayName } }),
+        });
+        if (created.status === 400 || created.status === 422) return fail(409, "Impossible de créer ce compte. Vérifiez que l’adresse est disponible.", "account_creation_rejected");
+        if (!created.ok) return fail(502, "Le service de création de compte est indisponible.", "auth_service_unavailable");
+        const authAccount = await created.json();
+        if (!authAccount.id) return fail(502, "Réponse invalide du service de création de compte.", "auth_service_unavailable");
+        const userId = `usr_${crypto.randomUUID()}`;
+        try {
+          await sql.begin(async transaction => {
+            await transaction.unsafe("INSERT INTO public.users (id,auth_subject,supabase_auth_id,email,eureka_email,display_name,email_verified,status) VALUES ($1,$2,$3,$4,$4,$5,1,'active')", [userId, `supabase:${authAccount.id}`, authAccount.id, accountEmail, displayName]);
+            await transaction.unsafe("INSERT INTO public.profiles (user_id,postal_address) VALUES ($1,$2)", [userId, address]);
+          });
+        } catch (error) {
+          try {
+            const cleanup = await fetchImpl(new URL(`/auth/v1/admin/users/${encodeURIComponent(authAccount.id)}`, baseUrl), {
+              method: "DELETE", headers: { apikey: serviceKey, authorization: "B" + "earer " + serviceKey },
+            });
+            if (!cleanup.ok) console.error("admin_account_cleanup_failed", cleanup.status);
+          } catch (cleanupError) {
+            console.error("admin_account_cleanup_failed", cleanupError instanceof Error ? cleanupError.message : "unknown");
+          }
+          console.error("admin_account_persistence_failed", error instanceof Error ? error.message : "unknown");
+          return fail(500, "Le compte n’a pas pu être enregistré. Vérifiez la configuration de la base.", "account_persistence_failed");
+        }
+        return response(201, { id: userId, email: accountEmail });
+      }
+
+      if (route === "/account/password" && httpMethod === "POST") {
+        const input = parseBody(event);
+        const currentPassword = typeof input?.currentPassword === "string" ? input.currentPassword : "";
+        const newPassword = typeof input?.newPassword === "string" ? input.newPassword : "";
+        if (!currentPassword || newPassword.length < 10 || newPassword.length > 128 || !/\d/.test(newPassword)) return fail(400, "Mot de passe invalide : 10 caractères et un chiffre minimum.", "validation_error");
+        const [account] = await sql.unsafe("SELECT email FROM public.users WHERE supabase_auth_id=$1 AND status='active' LIMIT 1", [authUser.id]);
+        if (!account) return fail(403, "Compte indisponible.", "forbidden");
+        const verification = await fetchImpl(new URL("/auth/v1/token?grant_type=password", baseUrl), {
+          method: "POST", headers: { apikey: serviceKey, "content-type": "application/json" },
+          body: JSON.stringify({ email: account.email, password: currentPassword }),
+        });
+        if (verification.status === 400 || verification.status === 401) return fail(401, "Le mot de passe actuel est incorrect.", "invalid_credentials");
+        if (!verification.ok) return fail(502, "Vérification du mot de passe indisponible.", "auth_service_unavailable");
+        const updated = await fetchImpl(new URL("/auth/v1/user", baseUrl), {
+          method: "PUT", headers: { apikey: serviceKey, authorization: "B" + "earer " + accessToken, "content-type": "application/json" },
+          body: JSON.stringify({ password: newPassword }),
+        });
+        if (!updated.ok) return fail(502, "La modification du mot de passe a échoué.", "password_update_failed");
+        return response(200, { ok: true }, refreshedCookies);
+      }
+
       const deleteUserMatch = route.match(/^\/users\/([^/]+)$/);
       if (deleteUserMatch && httpMethod === "DELETE") {
         const userId = decodeURIComponent(deleteUserMatch[1]);
