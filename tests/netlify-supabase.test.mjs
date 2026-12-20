@@ -212,6 +212,121 @@ test("session verifies Supabase identity and maps the Eurêka membership", async
   assert.deepEqual(body.projects, []);
 });
 
+test("production checklist creation reaches the authenticated Supabase adapter", async () => {
+  const previousReadOnly = process.env.EUREKA_LOCAL_READ_ONLY;
+  delete process.env.EUREKA_LOCAL_READ_ONLY;
+  try {
+    const database = mockDatabase();
+    const unsafe = database.sql.unsafe;
+    database.sql.unsafe = async (statement, values = []) => {
+      if (statement.includes("SELECT id,title,created_by,status FROM global_projects")) {
+        return [{ id: "project-1", title: "Projet", created_by: "user-1", status: "active" }];
+      }
+      if (statement.startsWith("INSERT INTO global_project_checklists")) {
+        database.calls.push({ query: statement, values });
+        return Object.assign([], { count: 1 });
+      }
+      return unsafe(statement, values);
+    };
+    const handler = createHandler({
+      createSql: () => database.sql,
+      fetchImpl: async () => Response.json({ id: "auth-user-1" }),
+    });
+    const items = [{ id: "step-1", label: "Contrôler", done: false }];
+    const result = await handler(event("/global-projects/project-1/checklists", {
+      method: "POST",
+      headers: { cookie: "eureka_access=access-token" },
+      body: { name: "Contrôle", items },
+    }));
+
+    assert.equal(result.statusCode, 201);
+    assert.deepEqual(JSON.parse(result.body).items, items);
+    assert.ok(database.calls.some(({ query, values }) =>
+      query.startsWith("INSERT INTO global_project_checklists") &&
+      values[1] === "project-1" && values[2] === "Contrôle"));
+  } finally {
+    if (previousReadOnly === undefined) delete process.env.EUREKA_LOCAL_READ_ONLY;
+    else process.env.EUREKA_LOCAL_READ_ONLY = previousReadOnly;
+  }
+});
+
+test("only global admins can create a persistent account with the fixed domain", async () => {
+  const previousReadOnly = process.env.EUREKA_LOCAL_READ_ONLY;
+  delete process.env.EUREKA_LOCAL_READ_ONLY;
+  try {
+    const database = mockDatabase();
+    const unsafe = database.sql.unsafe;
+    let allowed = true;
+    database.sql.unsafe = async (statement, values = []) => {
+      if (statement.includes("JOIN public.global_roles gr")) return allowed ? [{ id: "admin-1" }] : [];
+      if (statement.startsWith("SELECT id FROM public.users WHERE email=")) return [];
+      if (statement.startsWith("INSERT INTO public.users") || statement.startsWith("INSERT INTO public.profiles")) {
+        database.calls.push({ query: statement, values });
+        return [];
+      }
+      return unsafe(statement, values);
+    };
+    const requests = [];
+    const handler = createHandler({
+      createSql: () => database.sql,
+      fetchImpl: async (url, init = {}) => {
+        requests.push({ url: String(url), init });
+        if (String(url).endsWith("/auth/v1/user")) return Response.json({ id: "auth-user-1" });
+        if (String(url).endsWith("/auth/v1/admin/users")) return Response.json({ id: "new-auth-user" });
+        throw new Error("Unexpected request");
+      },
+    });
+    const payload = { firstName: "Marie", lastName: "Test", address: "Rue 1", localPart: "marie.test", password: "Temporaire1" };
+    const request = () => event("/admin-accounts", { method: "POST", headers: { cookie: "eureka_access=access-token" }, body: payload });
+    allowed = false;
+    assert.equal((await handler(request())).statusCode, 403);
+    assert.equal(requests.filter(item => item.url.endsWith("/auth/v1/admin/users")).length, 0);
+    allowed = true;
+    const result = await handler(request());
+    assert.equal(result.statusCode, 201);
+    assert.equal(JSON.parse(result.body).email, "marie.test@eureka-group.ch");
+    const authBody = JSON.parse(requests.find(item => item.url.endsWith("/auth/v1/admin/users")).init.body);
+    assert.equal(authBody.email, "marie.test@eureka-group.ch");
+    assert.equal(authBody.email_confirm, true);
+    assert.ok(database.calls.some(item => item.query.startsWith("INSERT INTO public.profiles") && item.values[1] === "Rue 1"));
+    payload.localPart = "test@autre.ch";
+    assert.equal((await handler(request())).statusCode, 400);
+  } finally {
+    if (previousReadOnly === undefined) delete process.env.EUREKA_LOCAL_READ_ONLY;
+    else process.env.EUREKA_LOCAL_READ_ONLY = previousReadOnly;
+  }
+});
+
+test("Supabase account password change verifies the current password first", async () => {
+  const previousReadOnly = process.env.EUREKA_LOCAL_READ_ONLY;
+  delete process.env.EUREKA_LOCAL_READ_ONLY;
+  try {
+    const database = mockDatabase();
+    const unsafe = database.sql.unsafe;
+    database.sql.unsafe = async (statement, values = []) => statement.startsWith("SELECT email FROM public.users WHERE supabase_auth_id=")
+      ? [{ email: "marie.test@eureka-group.ch" }] : unsafe(statement, values);
+    let passwordValid = false;
+    let updates = 0;
+    const handler = createHandler({
+      createSql: () => database.sql,
+      fetchImpl: async (url, init = {}) => {
+        if (String(url).includes("grant_type=password")) return passwordValid ? Response.json({ access_token: "verified" }) : new Response(null, { status: 400 });
+        if (init.method === "PUT") { updates += 1; return Response.json({ id: "auth-user-1" }); }
+        return Response.json({ id: "auth-user-1" });
+      },
+    });
+    const request = () => event("/account/password", { method: "POST", headers: { cookie: "eureka_access=access-token" }, body: { currentPassword: "Ancien12345", newPassword: "Nouveau12345" } });
+    assert.equal((await handler(request())).statusCode, 401);
+    assert.equal(updates, 0);
+    passwordValid = true;
+    assert.equal((await handler(request())).statusCode, 200);
+    assert.equal(updates, 1);
+  } finally {
+    if (previousReadOnly === undefined) delete process.env.EUREKA_LOCAL_READ_ONLY;
+    else process.env.EUREKA_LOCAL_READ_ONLY = previousReadOnly;
+  }
+});
+
 test("Admin Eurêka deletes a Supabase-backed account", async () => {
   const database = mockDatabase();
   const upstreamRequests = [];
@@ -467,6 +582,25 @@ test("D1 batch adapter runs statements inside a PostgreSQL transaction", async (
     "commit",
   ]);
   assert.deepEqual(results.map((entry) => entry.meta.changes), [1, 1]);
+});
+
+test("D1 adapter serializes queries and continues after errors", async () => {
+  let active = 0;
+  let peak = 0;
+  const sql = {
+    async unsafe(statement) {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active -= 1;
+      if (statement === "FAIL") throw new Error("expected");
+      return [{ ok: true }];
+    },
+  };
+  const database = createD1Compatibility(sql);
+  const results = await Promise.allSettled(["SELECT 1", "FAIL", "SELECT 2", "SELECT 3"].map(query => database.prepare(query).all()));
+  assert.equal(peak, 1);
+  assert.deepEqual(results.map(result => result.status), ["fulfilled", "rejected", "fulfilled", "fulfilled"]);
 });
 
 test("Supabase private storage adapter uses the bucket REST API", async () => {

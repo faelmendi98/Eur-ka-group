@@ -12,11 +12,11 @@ class Statement {
   async run(){const result=this.db.prepare(this.sql).run(...this.values);return {meta:{changes:Number(result.changes)}}}
 }
 class D1 {
-  constructor(){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
+  constructor(){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql","0013_project_number_toolbox.sql","0014_notification_reminders.sql","0015_project_checklist_uses.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
   prepare(sql){this.queries.push(sql);return new Statement(this.sqlite,sql)}
   async batch(statements){this.sqlite.exec("BEGIN");try{const results=[];for(const statement of statements)results.push(await statement.run());this.sqlite.exec("COMMIT");return results}catch(error){this.sqlite.exec("ROLLBACK");throw error}}
 }
-class Bucket { constructor(){this.data=new Map()} async put(key,value,options){this.data.set(key,{value,options})} async get(key){const item=this.data.get(key);if(!item)return null;return {body:item.value,httpEtag:"test",writeHttpMetadata(){}}} async delete(key){this.data.delete(key)} }
+class Bucket { constructor(){this.data=new Map()} async put(key,value,options){this.data.set(key,{value,options})} async get(key){const item=this.data.get(key);if(!item)return null;return {body:item.value,httpEtag:"test",writeHttpMetadata(){}}} async delete(keys){for(const key of Array.isArray(keys)?keys:[keys])this.data.delete(key)} }
 
 const env=()=>({DB:new D1(),BUCKET:new Bucket(),OWNER_BOOTSTRAP_EMAIL:"fael@example.ch",OWNER_BOOTSTRAP_TOKEN:"owner-test-code",EUREKA_TEST_MODE:"true"});
 async function call(runtime,method,path,cookie,payload){const headers={};if(cookie)headers.cookie=cookie;let body;if(payload instanceof FormData)body=payload;else if(payload!==undefined){headers["content-type"]="application/json";body=JSON.stringify(payload)}const response=await handleV1Api(new Request(`https://example.test/api/v1${path}`,{method,headers,body}),runtime);return {status:response.status,data:await response.json(),cookie:response.headers.get("set-cookie")?.split(";")[0]||cookie}}
@@ -88,6 +88,240 @@ test("résumé de session charge identité et droits sans les détails des proje
   assert.equal(Object.hasOwn(summary.data,"globalProjects"),false);
 });
 
+test("checklists personnelles : création, mise à jour et isolation",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const other=await register(runtime,"Autre","autre@example.ch");
+  const payload={name:"Ma liste",items:[{id:"one",label:"Première étape",done:false}]};
+  assert.equal((await call(runtime,"POST","/personal-checklists",owner,{name:"Vide",items:[]})).status,400);
+  assert.equal((await call(runtime,"POST","/personal-checklists",owner,{name:"Doublon",items:[payload.items[0],payload.items[0]]})).status,400);
+  const created=await call(runtime,"POST","/personal-checklists",owner,payload);
+  assert.equal(created.status,201);
+  assert.equal((await call(runtime,"GET","/personal-checklists",other)).data.checklists.length,0);
+  assert.equal((await call(runtime,"PATCH",`/personal-checklists/${created.data.id}`,other,payload)).status,404);
+  assert.equal((await call(runtime,"DELETE",`/personal-checklists/${created.data.id}`,other)).status,404);
+  const update={name:"Liste modifiée",items:[{...payload.items[0],done:true}]};
+  assert.equal((await call(runtime,"PATCH",`/personal-checklists/${created.data.id}`,owner,update)).status,200);
+  const saved=(await call(runtime,"GET","/personal-checklists",owner)).data.checklists[0];
+  assert.equal(saved.name,update.name);
+  assert.deepEqual(saved.items,update.items);
+  assert.equal((await call(runtime,"DELETE",`/personal-checklists/${created.data.id}`,owner)).status,200);
+  assert.equal((await call(runtime,"GET","/personal-checklists",owner)).data.checklists.length,0);
+});
+
+test("outils de projet synchronisés et réservés aux participants",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const member=await register(runtime,"Participant","participant@example.ch");
+  const outsider=await register(runtime,"Externe","externe@example.ch");
+  const memberId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("participant@example.ch").id;
+  const project=await call(runtime,"POST","/global-projects",owner,{projectNumber:"TOOLS-001",title:"Projet outils",summary:"Projet partagé",participantIds:[memberId]});
+  const projectId=project.data.id;
+  const notebook=await call(runtime,"POST",`/global-projects/${projectId}/notebooks`,owner,{name:"Bloc partagé"});
+  const checklist=await call(runtime,"POST",`/global-projects/${projectId}/checklists`,owner,{name:"Contrôle",items:[{id:"one",label:"Vérifier",done:false}]});
+  assert.equal(notebook.status,201);assert.equal(checklist.status,201);
+  assert.equal((await call(runtime,"GET","/project-tools",member)).data.notebooks.length,0);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/notebooks/${notebook.data.id}/notes`,member)).status,404);
+  assert.equal((await call(runtime,"GET","/project-tools",outsider)).data.checklists.length,0);
+  assert.equal((await call(runtime,"POST",`/global-projects/${projectId}/checklists`,outsider,{name:"Interdite",items:[{id:"one",label:"Vérifier",done:false}]})).status,404);
+  await call(runtime,"POST",`/global-projects/${projectId}/accept`,member,{});
+  const tools=(await call(runtime,"GET","/project-tools",member)).data;
+  assert.equal(tools.notebooks[0].id,notebook.data.id);assert.equal(tools.checklists[0].id,checklist.data.id);
+  const memberChecklist=await call(runtime,"POST",`/global-projects/${projectId}/checklists`,member,{name:"Liste du participant",items:[{id:"step",label:"Contrôler",done:false}]});
+  assert.equal(memberChecklist.status,201);
+  const reloaded=(await call(runtime,"GET",`/global-projects/${projectId}/checklists`,owner)).data.checklists;
+  assert.deepEqual(reloaded.find(item=>item.id===memberChecklist.data.id)?.items,[{id:"step",label:"Contrôler",done:false}]);
+  const note=await call(runtime,"POST",`/global-projects/${projectId}/notes`,member,{notebookId:notebook.data.id,title:"Note",subject:"Sujet",description:"Texte"});
+  assert.equal(note.status,201);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/notebooks/${notebook.data.id}/notes`,owner)).data.notes[0].id,note.data.id);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/notebooks/${notebook.data.id}/notes`,outsider)).status,404);
+  assert.equal((await call(runtime,"PATCH",`/global-notes/${note.data.id}`,outsider,{status:"treated"})).status,404);
+  assert.equal((await call(runtime,"PATCH",`/global-notes/${note.data.id}`,owner,{status:"treated"})).status,200);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/notebooks/${notebook.data.id}/notes`,member)).data.notes[0].status,"treated");
+  const payload={name:"Contrôle",items:[{id:"one",label:"Vérifier",done:true}],updatedAt:checklist.data.updated_at};
+  assert.equal((await call(runtime,"PATCH",`/global-projects/${projectId}/checklists/${checklist.data.id}`,member,payload)).status,403);
+  assert.equal((await call(runtime,"PUT",`/global-projects/${projectId}/permissions/${memberId}`,owner,{canModify:true,canDelete:false})).status,200);
+  assert.equal((await call(runtime,"PATCH",`/global-projects/${projectId}/checklists/${checklist.data.id}`,member,payload)).status,200);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/checklists`,owner)).data.checklists.find(item=>item.id===checklist.data.id).items[0].done,true);
+  assert.equal((await call(runtime,"PATCH",`/global-projects/${projectId}/checklists/${checklist.data.id}`,owner,payload)).status,409);
+  assert.equal((await call(runtime,"DELETE",`/global-projects/${projectId}/checklists/${checklist.data.id}`,outsider)).status,404);
+});
+
+test("utilisations individuelles et historique partagé des checklists",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const member=await register(runtime,"Participant","participant@example.ch");
+  const outsider=await register(runtime,"Externe","externe@example.ch");
+  const memberId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("participant@example.ch").id;
+  const project=await call(runtime,"POST","/global-projects",owner,{projectNumber:"USES-001",title:"Projet",summary:"Projet de test",participantIds:[memberId]});
+  const projectId=project.data.id;
+  const checklist=await call(runtime,"POST",`/global-projects/${projectId}/checklists`,owner,{name:"Contrôle",items:[{id:"a",label:"Point A",done:true},{id:"b",label:"Point B",done:false}]});
+  const endpoint=`/global-projects/${projectId}/checklists/${checklist.data.id}/uses`;
+  assert.equal((await call(runtime,"POST",endpoint,member,{})).status,404);
+  await call(runtime,"POST",`/global-projects/${projectId}/accept`,member,{});
+  const first=await call(runtime,"POST",endpoint,member,{});
+  const second=await call(runtime,"POST",endpoint,owner,{});
+  assert.equal(first.status,201);
+  assert.deepEqual(first.data.items.map(item=>item.done),[false,false]);
+  assert.equal(first.data.user_id,memberId);
+  assert.equal((await call(runtime,"GET",endpoint,outsider)).status,404);
+  assert.deepEqual((await call(runtime,"GET",endpoint,owner)).data.uses.map(use=>use.id),[second.data.id]);
+  const update={name:"Inspection du matin",items:[{...first.data.items[0],done:true},first.data.items[1]],status:"draft",updatedAt:first.data.updated_at};
+  assert.equal((await call(runtime,"PATCH",`/checklist-uses/${first.data.id}`,owner,update)).status,404);
+  assert.equal((await call(runtime,"PATCH",`/checklist-uses/${first.data.id}`,member,{...update,name:""})).status,400);
+  assert.equal((await call(runtime,"PATCH",`/checklist-uses/${first.data.id}`,member,{...update,items:[{...update.items[0],label:"Modifié"},update.items[1]]})).status,400);
+  const saved=await call(runtime,"PATCH",`/checklist-uses/${first.data.id}`,member,update);
+  assert.equal(saved.status,200);
+  assert.equal((await call(runtime,"PATCH",`/checklist-uses/${first.data.id}`,member,update)).status,409);
+  assert.equal((await call(runtime,"DELETE",`/checklist-uses/${first.data.id}`,member,{updatedAt:first.data.updated_at})).status,409);
+  const completed=await call(runtime,"PATCH",`/checklist-uses/${first.data.id}`,member,{...update,status:"completed",updatedAt:saved.data.updated_at});
+  assert.equal(completed.status,200);
+  assert.ok(completed.data.completed_at);
+  assert.equal((await call(runtime,"PATCH",`/checklist-uses/${first.data.id}`,member,{...update,updatedAt:completed.data.updated_at})).status,409);
+  assert.equal((await call(runtime,"DELETE",`/checklist-uses/${first.data.id}`,member,{updatedAt:completed.data.updated_at})).status,409);
+  const history=(await call(runtime,"GET",endpoint,owner)).data.uses.find(use=>use.id===first.data.id);
+  assert.equal(history.name,"Inspection du matin");
+  assert.equal(history.user_name,"Participant");
+  assert.deepEqual(history.items.map(item=>item.done),[true,false]);
+  const updated=await call(runtime,"PATCH",`/global-projects/${projectId}/checklists/${checklist.data.id}`,owner,{name:"Nouveau modèle",items:[{id:"c",label:"Autre point",done:false}],updatedAt:checklist.data.updated_at});
+  assert.equal(updated.status,200);
+  const unchanged=(await call(runtime,"GET",endpoint,owner)).data.uses.find(use=>use.id===first.data.id);
+  assert.deepEqual(unchanged.items.map(item=>item.label),["Point A","Point B"]);
+  const draft=await call(runtime,"PATCH",`/checklist-uses/${second.data.id}`,owner,{name:"Brouillon",items:second.data.items,status:"draft",updatedAt:second.data.updated_at});
+  assert.equal(draft.status,200);
+  assert.equal((await call(runtime,"DELETE",`/checklist-uses/${second.data.id}`,owner,{updatedAt:draft.data.updated_at})).status,200);
+  assert.equal((await call(runtime,"GET",endpoint,owner)).data.uses.some(use=>use.id===second.data.id),false);
+  const last=await call(runtime,"POST",endpoint,member,{});
+  runtime.DB.sqlite.prepare("UPDATE global_projects SET status='archived' WHERE id=?").run(projectId);
+  assert.equal((await call(runtime,"POST",endpoint,member,{})).status,409);
+  assert.equal((await call(runtime,"DELETE",`/checklist-uses/${last.data.id}`,member,{updatedAt:last.data.updated_at})).status,409);
+  assert.equal((await call(runtime,"GET",endpoint,member)).status,200);
+});
+
+test("explorateur de documents : dossiers imbriqués et droits d'accès",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const member=await register(runtime,"Participant","participant@example.ch");
+  const outsider=await register(runtime,"Externe","externe@example.ch");
+  const memberId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("participant@example.ch").id;
+  const project=await call(runtime,"POST","/global-projects",owner,{projectNumber:"DOC-001",title:"Projet",summary:"Projet de test",participantIds:[memberId]});
+  const projectId=project.data.id;
+  await call(runtime,"POST",`/global-projects/${projectId}/accept`,member,{});
+  assert.equal((await call(runtime,"POST",`/global-projects/${projectId}/folders`,member,{name:"Interdit"})).status,403);
+  assert.equal((await call(runtime,"POST",`/global-projects/${projectId}/folders`,outsider,{name:"Interdit"})).status,404);
+  const folders=[];
+  for(let depth=0;depth<12;depth++){
+    const result=await call(runtime,"POST",`/global-projects/${projectId}/folders`,owner,{name:`Niveau ${depth}`,parentId:folders.at(-1)});
+    assert.equal(result.status,201);
+    folders.push(result.data.id);
+  }
+  const upload=await call(runtime,"POST",`/global-projects/${projectId}/documents`,owner,await form({folderId:folders.at(-1)}));
+  assert.equal(upload.status,201);
+  const saved=(await call(runtime,"GET","/session",owner)).data.globalProjects.find(item=>item.id===projectId);
+  assert.equal(saved.folders.length,12);
+  assert.equal(saved.folders.find(folder=>folder.id===folders.at(-1)).parent_id,folders.at(-2));
+  assert.equal(saved.documents.find(document=>document.id===upload.data.id).folder_id,folders.at(-1));
+  assert.equal((await call(runtime,"DELETE",`/global-projects/${projectId}/folders/${folders[0]}`,owner)).status,409);
+  const document=await handleV1Api(new Request(`https://example.test/api/v1/global-project-documents/${upload.data.id}/download`,{headers:{cookie:owner}}),runtime);
+  assert.equal(document.status,200);
+  assert.equal(await document.text(),"contenu");
+});
+
+test("suppression d'un volet avec ses tâches et documents",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const member=await register(runtime,"Participant","participant@example.ch");
+  const memberId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("participant@example.ch").id;
+  const project=await call(runtime,"POST","/global-projects",owner,{projectNumber:"VOLET-001",title:"Projet",summary:"Projet de test",participantIds:[memberId]});
+  const projectId=project.data.id;
+  await call(runtime,"POST",`/global-projects/${projectId}/accept`,member,{});
+  const subject=await call(runtime,"POST",`/global-projects/${projectId}/task-subjects`,owner,{name:"Marketing"});
+  const task=await call(runtime,"POST",`/global-projects/${projectId}/tasks`,owner,{title:"Tâche à supprimer",subject:"Marketing"});
+  const other=await call(runtime,"POST",`/global-projects/${projectId}/tasks`,owner,{title:"Tâche conservée",subject:"Autre"});
+  const upload=await call(runtime,"POST",`/global-projects/${projectId}/tasks/${task.data.id}/documents`,owner,await form({}));
+  assert.equal(upload.status,201);
+  const key=runtime.DB.sqlite.prepare("SELECT storage_key FROM global_project_documents WHERE id=?").get(upload.data.id).storage_key;
+  assert.equal((await call(runtime,"DELETE",`/global-projects/${projectId}/task-subjects/${subject.data.id}`,member)).status,403);
+  assert.ok(runtime.BUCKET.data.has(key));
+  assert.equal((await call(runtime,"DELETE",`/global-projects/${projectId}/task-subjects/${subject.data.id}`,owner)).status,200);
+  assert.equal(runtime.BUCKET.data.has(key),false);
+  assert.equal(runtime.DB.sqlite.prepare("SELECT COUNT(*) count FROM global_project_documents WHERE id=?").get(upload.data.id).count,0);
+  const remaining=(await call(runtime,"GET","/session",owner)).data.globalProjects[0];
+  assert.equal(remaining.tasks.some(item=>item.id===task.data.id),false);
+  assert.equal(remaining.tasks.some(item=>item.id===other.data.id),true);
+  assert.equal(remaining.task_subjects.some(item=>item.id===subject.data.id),false);
+  const legacy=await call(runtime,"POST",`/global-projects/${projectId}/tasks`,owner,{title:"Ancienne tâche",subject:"Ancien / volet"});
+  runtime.DB.sqlite.prepare("DELETE FROM global_project_task_subjects WHERE project_id=? AND name=?").run(projectId,"Ancien / volet");
+  const legacyId=`legacy-${projectId}-Ancien / volet`;
+  assert.equal((await call(runtime,"DELETE",`/global-projects/${projectId}/task-subjects/${encodeURIComponent(legacyId)}`,owner)).status,200);
+  assert.equal(runtime.DB.sqlite.prepare("SELECT COUNT(*) count FROM global_project_tasks WHERE id=?").get(legacy.data.id).count,0);
+});
+
+test("notifications personnelles : tâches, séances, rappels et lecture persistante",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const member=await register(runtime,"Participant","participant@example.ch");
+  const stranger=await register(runtime,"Externe","externe@example.ch");
+  const memberId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("participant@example.ch").id;
+  const project=await call(runtime,"POST","/global-projects",owner,{projectNumber:"NOT-001",title:"Projet",summary:"Projet de test",participantIds:[memberId]});
+  const projectId=project.data.id;
+  assert.ok((await call(runtime,"GET","/notifications",member)).data.notifications.some(item=>item.kind==="global_project_invitation"));
+  await call(runtime,"POST",`/global-projects/${projectId}/accept`,member,{});
+  const task=await call(runtime,"POST",`/global-projects/${projectId}/tasks`,owner,{title:"Tâche personnelle",subject:"Travail",assigneeUserId:memberId});
+  assert.equal(task.status,201);
+  const assigned=(await call(runtime,"GET","/notifications",member)).data.notifications.find(item=>item.kind==="global_task_assigned");
+  assert.equal(assigned.message,"Tâche personnelle");
+  assert.equal((await call(runtime,"PATCH",`/notifications/${assigned.id}`,stranger,{})).status,404);
+  assert.equal((await call(runtime,"PATCH",`/notifications/${assigned.id}`,member,{})).status,200);
+  assert.ok((await call(runtime,"GET","/session",member)).data.notifications.find(item=>item.id===assigned.id).read_at);
+  assert.equal((await call(runtime,"GET","/notifications",stranger)).data.notifications.length,0);
+  await call(runtime,"POST",`/global-projects/${projectId}/tasks/${task.data.id}/activity`,member,{comment:"En cours"});
+  assert.ok((await call(runtime,"GET","/notifications",owner)).data.notifications.some(item=>item.title==="Nouveau commentaire sur une tâche"));
+
+  const scheduledAt=new Date(Date.now()+90*60*1000).toISOString();
+  const session=await call(runtime,"POST",`/global-projects/${projectId}/sessions`,owner,{title:"Réunion",scheduledAt,participantIds:[memberId,memberId]});
+  assert.equal(session.status,201);
+  const reminderId=`session-reminder:${session.data.id}:${memberId}`;
+  const reminder=runtime.DB.sqlite.prepare("SELECT * FROM notifications WHERE id=?").get(reminderId);
+  assert.equal(new Date(reminder.created_at).getTime(),new Date(scheduledAt).getTime()-60*60*1000);
+  assert.equal((await call(runtime,"GET","/notifications",member)).data.notifications.filter(item=>item.kind==="global_session_assigned").length,1);
+  assert.ok(!(await call(runtime,"GET","/notifications",member)).data.notifications.some(item=>item.id===reminderId));
+  assert.equal((await call(runtime,"PATCH",`/notifications/${reminderId}`,member,{})).status,404);
+  runtime.DB.sqlite.prepare("UPDATE notifications SET created_at=? WHERE id=?").run(new Date(Date.now()-1000).toISOString(),reminderId);
+  assert.ok((await call(runtime,"GET","/notifications",member)).data.notifications.some(item=>item.id===reminderId));
+  assert.equal((await call(runtime,"PATCH",`/notifications/${reminderId}`,member,{})).status,200);
+  assert.ok((await call(runtime,"GET","/notifications",member)).data.notifications.find(item=>item.id===reminderId).read_at);
+
+  const cancelled=await call(runtime,"POST",`/global-projects/${projectId}/sessions`,owner,{title:"À annuler",scheduledAt,participantIds:[memberId]});
+  const cancelledReminder=`session-reminder:${cancelled.data.id}:${memberId}`;
+  assert.equal((await call(runtime,"PATCH",`/global-projects/${projectId}/sessions/${cancelled.data.id}`,owner,{status:"cancelled"})).status,200);
+  assert.equal(runtime.DB.sqlite.prepare("SELECT id FROM notifications WHERE id=?").get(cancelledReminder),undefined);
+  assert.ok((await call(runtime,"GET","/notifications",member)).data.notifications.some(item=>item.kind==="global_session_updated"));
+  assert.equal((await call(runtime,"PATCH",`/global-projects/${projectId}/sessions/${cancelled.data.id}`,owner,{status:"planned"})).status,200);
+  assert.ok(runtime.DB.sqlite.prepare("SELECT id FROM notifications WHERE id=?").get(cancelledReminder));
+  const close=await call(runtime,"POST",`/global-projects/${projectId}/sessions`,owner,{title:"Bientôt",scheduledAt:new Date(Date.now()+59*60*1000).toISOString(),participantIds:[memberId]});
+  const later=await call(runtime,"POST",`/global-projects/${projectId}/sessions`,owner,{title:"Plus tard",scheduledAt:new Date(Date.now()+61*60*1000).toISOString(),participantIds:[memberId]});
+  const visible=(await call(runtime,"GET","/notifications",member)).data.notifications;
+  assert.ok(visible.some(item=>item.id===`session-reminder:${close.data.id}:${memberId}`));
+  assert.ok(!visible.some(item=>item.id===`session-reminder:${later.data.id}:${memberId}`));
+});
+
+test("migration des rappels : séances existantes à venir uniquement",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  await register(runtime,"Participant","participant@example.ch");
+  const memberId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("participant@example.ch").id;
+  const ownerId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("fael@example.ch").id;
+  const project=await call(runtime,"POST","/global-projects",owner,{projectNumber:"MIG-001",title:"Projet",summary:"Projet de test",participantIds:[memberId]});
+  const insert=runtime.DB.sqlite.prepare("INSERT INTO global_project_sessions (id,project_id,title,scheduled_at,status,participant_ids,created_by) VALUES (?,?,?,?,?,?,?)");
+  insert.run("old-future",project.data.id,"À venir",new Date(Date.now()+90*60*1000).toISOString(),"planned",JSON.stringify([memberId]),ownerId);
+  insert.run("old-cancelled",project.data.id,"Annulée",new Date(Date.now()+90*60*1000).toISOString(),"cancelled",JSON.stringify([memberId]),ownerId);
+  insert.run("old-past",project.data.id,"Passée",new Date(Date.now()-60*1000).toISOString(),"planned",JSON.stringify([memberId]),ownerId);
+  runtime.DB.sqlite.exec(readFileSync(new URL("../drizzle/0014_notification_reminders.sql",import.meta.url),"utf8"));
+  const reminders=runtime.DB.sqlite.prepare("SELECT id FROM notifications WHERE kind='global_session_reminder'").all();
+  assert.deepEqual(reminders.map(item=>item.id),[`session-reminder:old-future:${memberId}`]);
+});
+
 test("projets globaux : invitations, accès participants et activation après tous les accords",async()=>{
   const runtime=env();
   const owner=await register(runtime,"Admin Eurêka","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
@@ -95,7 +329,7 @@ test("projets globaux : invitations, accès participants et activation après to
   const secondParticipant=await register(runtime,"Participant Deux","deux@example.ch","Motdepasse3");
   const outsider=await register(runtime,"Personne externe","externe@example.ch","Motdepasse4");
   const participantIds=["un@example.ch","deux@example.ch"].map(email=>runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get(email).id);
-  const create=await call(runtime,"POST","/global-projects",owner,{title:"Projet transverse",summary:"Résumé confidentiel aux participants.",participantIds});
+  const create=await call(runtime,"POST","/global-projects",owner,{projectNumber:"EUR-TEST-001",title:"Projet transverse",summary:"Résumé confidentiel aux participants.",participantIds});
   assert.equal(create.status,201);
   const projectId=create.data.id;
   assert.equal(runtime.DB.sqlite.prepare("SELECT status FROM global_projects WHERE id=?").get(projectId).status,"pending");
@@ -160,7 +394,7 @@ test("projets globaux : invitations, accès participants et activation après to
   assert.equal(firstNotes.globalProjects[0].notes[0].title,"Idée pour la séance");
   const secondNotes=(await call(runtime,"GET","/session",secondParticipant)).data;
   assert.equal(secondNotes.globalNotes.length,0);
-  assert.equal(secondNotes.globalProjects[0].notes[0].author_name,"Participant Un");
+  assert.equal(secondNotes.globalProjects[0].notes.length,0);
   assert.equal((await call(runtime,"GET","/session",outsider)).data.globalNotes.length,0);
   const milestone=await call(runtime,"POST",`/global-projects/${projectId}/milestones`,firstParticipant,{title:"Cadrage validé",dueAt:"2026-12-01"});
   assert.equal(milestone.status,201);
@@ -217,6 +451,7 @@ test("projets globaux : invitations, accès participants et activation après to
   assert.equal(updatedTask.assignee_name,"Participant Deux");
   assert.equal(updatedTask.status,"in_progress");
   assert.equal(updatedTask.priority,"high");
+  assert.equal(updatedTask.activity.find(event=>event.event_type==="status").actor_user_id,participantIds[0]);
   assert.equal(updatedTask.documents[0].original_name,"document.pdf");
   assert.ok(updatedTask.activity.some(event=>event.event_type==="document"));
   const claimedTask=(await call(runtime,"GET","/session",firstParticipant)).data.globalProjects[0].tasks.find(item=>item.id===freeTask.id);
@@ -234,7 +469,7 @@ test("projet exemple, cahier des charges verrouillable, droits appliqués et typ
   const participant=await register(runtime,"Participant projet","participant@example.ch","Motdepasse2");
   const outsider=await register(runtime,"Utilisateur externe","outside@example.ch","Motdepasse3");
   const participantId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("participant@example.ch").id;
-  const created=await call(runtime,"POST","/global-projects",owner,{title:"Projet technique",summary:"Projet de test isolé.",participantIds:[participantId]});
+  const created=await call(runtime,"POST","/global-projects",owner,{projectNumber:"EUR-TEST-002",title:"Projet technique",summary:"Projet de test isolé.",participantIds:[participantId]});
   const projectId=created.data.id;
   assert.equal((await call(runtime,"POST",`/global-projects/${projectId}/accept`,participant,{})).status,200);
 
