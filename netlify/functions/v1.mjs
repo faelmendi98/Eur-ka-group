@@ -187,10 +187,17 @@ export function createHandler({
         if (!identifier || !password) return fail(400, "Adresse e-mail et mot de passe obligatoires.", "invalid_input");
 
         const [account] = await sql`
-          SELECT email
-          FROM public.users
-          WHERE email = ${identifier}
-             OR eureka_email = ${identifier}
+          SELECT u.id, u.email, u.eureka_email, u.display_name,
+                 gr.role AS global_role,
+                 tm.id AS membership_id, tm.role AS membership_role, tm.trade_id,
+                 tm.project_class, tm.credits, tm.rating,
+                 t.name AS trade_name
+          FROM public.users u
+          LEFT JOIN public.global_roles gr ON gr.user_id = u.id AND gr.role = 'admin_eureka'
+          LEFT JOIN public.trade_memberships tm ON tm.user_id = u.id AND tm.status = 'active'
+          LEFT JOIN public.trades t ON t.id = tm.trade_id
+          WHERE u.email = ${identifier}
+             OR u.eureka_email = ${identifier}
           LIMIT 1
         `;
         if (!account) return fail(401, "Adresse e-mail ou mot de passe incorrect.", "invalid_credentials");
@@ -209,7 +216,15 @@ export function createHandler({
         if (!tokens.access_token || !tokens.refresh_token || !Number.isFinite(Number(tokens.expires_in))) {
           throw new Error("Supabase Auth returned an incomplete login response.");
         }
-        return response(200, { ok: true }, sessionCookies(
+        return response(200, { ok: true, ...(account.global_role || account.membership_id ? {
+          session: {
+            currentUser: { id: account.id, email: account.email, eurekaEmail: account.eureka_email, name: account.display_name, globalAdmin: Boolean(account.global_role) },
+            memberships: account.membership_id ? [{ id: account.membership_id, role: account.membership_role, trade_id: account.trade_id, project_class: account.project_class, credits: account.credits, rating: account.rating }] : [],
+            trades: account.trade_id ? [{ id: account.trade_id, name: account.trade_name }] : [],
+            membershipRequests: [],
+            pendingAdminInvitation: null,
+          },
+        } : {}) }, sessionCookies(
           tokens.access_token,
           tokens.refresh_token,
           Math.max(0, Number(tokens.expires_in)),
