@@ -563,6 +563,8 @@ test("inscriptions publiques, validation métier et isolation serveur",async()=>
   }
   const freelance=await publicRequest("Freelance Public","public.free@example.ch","freelance",tradeA.id);
   const mandataire=await publicRequest("Mandataire Public","public.mand@example.ch","mandataire",tradeA.id);
+  const ownerUsers=(await call(runtime,"GET","/session",owner)).data.users;
+  assert.equal(ownerUsers.find(user=>user.email==="public.free@example.ch").has_pending_membership_request,1);
   const adminBState=(await call(runtime,"GET","/session",adminB)).data;
   assert.equal(adminBState.membershipRequests.some(item=>item.id===freelance.requestId||item.id===mandataire.requestId),false);
   assert.equal((await call(runtime,"PATCH",`/membership-requests/${freelance.requestId}/decision`,adminB,{decision:"accepted"})).status,403);
@@ -691,6 +693,9 @@ test("métiers indépendants, attribution admin et comptes de test avec identifi
   const candidate=await register(runtime,"Camille Admin","camille@example.ch","Motdepasse2");
   const candidateState=(await call(runtime,"GET","/session",candidate)).data;
   assert.match(candidateState.currentUser.eurekaEmail,/^camille\.admin@eureka\.test$/);
+  const unassigned=(await call(runtime,"GET","/session",owner)).data.users.find(user=>user.id===candidateState.currentUser.id);
+  assert.equal(unassigned.role,"pending");
+  assert.equal(unassigned.has_pending_membership_request,0);
   const assigned=await call(runtime,"POST",`/users/${candidateState.currentUser.id}/admin-trade`,owner,{tradeId:tradeA.id});
   assert.equal(assigned.status,200);
   assert.equal((await call(runtime,"GET","/session",candidate)).data.memberships[0].role,"admin_metier");
