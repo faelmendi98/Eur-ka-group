@@ -51,6 +51,7 @@ nav button > span,
 .primary,
 .section-hero button,
 .mvp-board-head > button,
+.admin-account-actions > button,
 .mvp-board-head .primary,
 .modal-actions button,
 .circle-add,
@@ -150,6 +151,12 @@ nav button > span,
 
 .project-tabs button {
   white-space: normal;
+}
+
+.admin-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .account-menu button,
@@ -428,6 +435,7 @@ textarea {
   .primary,
   .section-hero button,
   .mvp-board-head > button,
+  .admin-account-actions > button,
   .mvp-board-head .primary,
   .modal-actions button {
     min-height: 44px;
