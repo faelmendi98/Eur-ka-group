@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseDesign } from "../../app/landing-design.ts";
+import { parseGuiDesign } from "../../app/gui-design.ts";
+import { parseGuiCopy } from "../../app/gui-copy-schema.ts";
 
 const reply = (statusCode, body) => ({
   statusCode,
@@ -28,13 +30,23 @@ export async function handler(event) {
   if (Buffer.byteLength(body, "utf8") > 1_000_000) return reply(413, { error: "Design trop volumineux." });
 
   let design;
+  let filename = "landing-design.json";
   try {
-    design = parseDesign(JSON.parse(body));
+    const data = JSON.parse(body);
+    if (data?.kind === "application-copy") {
+      design = parseGuiCopy(data.texts);
+      filename = "gui-copy.json";
+    } else if (data?.kind === "application") {
+      design = parseGuiDesign(data.design);
+      filename = "gui-design.json";
+    } else {
+      design = parseDesign(data);
+    }
   } catch {
     return reply(400, { error: "Le design transmis est invalide." });
   }
 
-  const path = join(process.cwd(), "app", "landing-design.json");
+  const path = join(process.cwd(), "app", filename);
   const temporary = join(process.cwd(), "app", `.landing-design-${randomUUID()}.tmp`);
   try {
     await writeFile(temporary, `${JSON.stringify(design, null, 2)}\n`, { flag: "wx" });

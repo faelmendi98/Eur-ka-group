@@ -12,7 +12,7 @@ class Statement {
   async run(){const result=this.db.prepare(this.sql).run(...this.values);return {meta:{changes:Number(result.changes)}}}
 }
 class D1 {
-  constructor(){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql","0013_project_number_toolbox.sql","0014_notification_reminders.sql","0015_project_checklist_uses.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
+  constructor(){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql","0013_project_number_toolbox.sql","0014_notification_reminders.sql","0015_project_checklist_uses.sql","0016_trade_membership_suspension.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
   prepare(sql){this.queries.push(sql);return new Statement(this.sqlite,sql)}
   async batch(statements){this.sqlite.exec("BEGIN");try{const results=[];for(const statement of statements)results.push(await statement.run());this.sqlite.exec("COMMIT");return results}catch(error){this.sqlite.exec("ROLLBACK");throw error}}
 }
@@ -75,6 +75,63 @@ test("comptes Eurêka, permissions et workflow persistant",async()=>{
   const duplicate=await call(runtime,"POST",`/missions/${accepted.data.missionId}/assign`,mandataire.account,{applicationId:applied.data.id});assert.notEqual(duplicate.status,201);
   const project=runtime.DB.sqlite.prepare("SELECT * FROM projects WHERE id=?").get(assigned.data.projectId);assert.equal(project.trade_id,tradeId);assert.equal(project.freelancer_membership_id,freelance.membership.id);
   assert.equal(runtime.DB.sqlite.prepare("SELECT reserved_credits FROM trade_memberships WHERE id=?").get(freelance.membership.id).reserved_credits,30);
+});
+
+test("gestion de l’accès d’un membre limitée au métier, durée et réactivation",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Propriétaire","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const admin=await register(runtime,"Admin métier","admin-test@example.ch");
+  const member=await register(runtime,"Membre","member-test@example.ch");
+  const outsider=await register(runtime,"Autre","outsider-test@example.ch");
+  const db=runtime.DB.sqlite;
+  const userId=email=>db.prepare("SELECT id FROM users WHERE email=?").get(email).id;
+  const adminId=userId("admin-test@example.ch"),memberId=userId("member-test@example.ch");
+  const trade="trade-rd-horlogerie";
+  const otherTrade=(await call(runtime,"POST","/trades",owner,{name:"Autre métier"})).data.id;
+  const insert=db.prepare("INSERT INTO trade_memberships (id,trade_id,user_id,role,status,project_class) VALUES (?,?,?,?, 'active',?)");
+  insert.run("admin-member",trade,adminId,"admin_metier",null);
+  insert.run("member-one",trade,memberId,"freelance","D");
+  insert.run("member-other",otherTrade,memberId,"mandataire",null);
+  insert.run("foreign-member",otherTrade,userId("outsider-test@example.ch"),"freelance","D");
+  const access=(cookie,id,payload)=>call(runtime,"PATCH",`/members/${id}/access`,cookie,payload);
+  assert.equal((await access(outsider,"member-one",{status:"suspended",durationDays:2})).status,403);
+  assert.equal((await access(admin,"foreign-member",{status:"suspended",durationDays:2})).status,403);
+  assert.equal((await access(admin,"admin-member",{status:"suspended",durationDays:2})).status,404);
+  assert.equal((await access(admin,"member-one",{status:"suspended",durationDays:0})).status,400);
+  const suspended=await access(admin,"member-one",{status:"suspended",durationDays:2});
+  assert.equal(suspended.status,200);
+  assert.ok(Date.parse(suspended.data.suspendedUntil)>Date.now());
+  assert.deepEqual((await call(runtime,"GET","/session",member)).data.memberships.map(item=>item.id),["member-other"]);
+  const listed=(await call(runtime,"GET","/session",admin)).data.users.find(item=>item.membership_id==="member-one");
+  assert.equal(listed.membership_status,"suspended");
+  assert.equal(listed.suspended_until,suspended.data.suspendedUntil);
+  assert.equal((await call(runtime,"POST","/membership-requests",member,await form({tradeId:trade,role:"mandataire"}))).status,409);
+  assert.equal((await access(admin,"member-one",{status:"active"})).status,200);
+  assert.equal(db.prepare("SELECT suspended_until FROM trade_memberships WHERE id='member-one'").get().suspended_until,null);
+  assert.equal((await access(admin,"member-one",{status:"suspended"})).status,200);
+  assert.equal(db.prepare("SELECT suspended_until FROM trade_memberships WHERE id='member-one'").get().suspended_until,null);
+  db.prepare("UPDATE trade_memberships SET suspended_until=? WHERE id='member-one'").run("2000-01-01T00:00:00.000Z");
+  await call(runtime,"GET","/session",admin);
+  assert.equal(db.prepare("SELECT status FROM trade_memberships WHERE id='member-one'").get().status,"suspended");
+  runtime.EUREKA_LOCAL_READ_ONLY="true";
+  await call(runtime,"GET","/session",member);
+  assert.equal(db.prepare("SELECT status FROM trade_memberships WHERE id='member-one'").get().status,"suspended");
+  delete runtime.EUREKA_LOCAL_READ_ONLY;
+  assert.ok((await call(runtime,"GET","/session",member)).data.memberships.some(item=>item.id==="member-one"));
+  assert.equal(db.prepare("SELECT status FROM trade_memberships WHERE id='member-one'").get().status,"active");
+  assert.equal((await access(admin,"member-one",{status:"archived"})).status,200);
+  assert.equal((await access(admin,"member-one",{status:"active"})).status,404);
+  assert.equal(db.prepare("SELECT status FROM trade_memberships WHERE id='member-other'").get().status,"active");
+  assert.ok(db.prepare("SELECT id FROM users WHERE id=?").get(memberId));
+  const renewed=await call(runtime,"POST","/membership-requests",member,await form({tradeId:trade,role:"freelance"}));
+  assert.equal(renewed.status,201);
+  assert.equal((await call(runtime,"PATCH",`/membership-requests/${renewed.data.id}/decision`,admin,{decision:"accepted"})).status,200);
+  assert.equal(db.prepare("SELECT status FROM trade_memberships WHERE id='member-one'").get().status,"active");
+  db.prepare("UPDATE trade_memberships SET status='rejected' WHERE id='member-one'").run();
+  const retried=await call(runtime,"POST","/membership-requests",member,await form({tradeId:trade,role:"freelance"}));
+  assert.equal(retried.status,201);
+  assert.equal((await call(runtime,"PATCH",`/membership-requests/${retried.data.id}/decision`,admin,{decision:"accepted"})).status,200);
+  assert.equal(db.prepare("SELECT status FROM trade_memberships WHERE id='member-one'").get().status,"active");
 });
 
 test("résumé de session charge identité et droits sans les détails des projets",async()=>{
