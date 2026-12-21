@@ -57,7 +57,7 @@ function createStatement(sql, statement, values = [], serial = (task) => task())
   };
 }
 
-export function createD1Compatibility(sql) {
+export function createSqlCompatibility(sql) {
   // Pipelined parallel queries hang on the Supabase transaction pooler (port 6543).
   let tail = Promise.resolve();
   const serial = (task) => {
@@ -130,7 +130,7 @@ export function createSupabaseBucket({ baseUrl, serviceKey, fetchImpl = fetch })
 
 export async function handleSupabaseV1(request, { sql, authUserId, baseUrl, serviceKey, readOnly, fetchImpl = fetch }) {
   const env = {
-    DB: createD1Compatibility(sql),
+    DB: createSqlCompatibility(sql),
     BUCKET: createSupabaseBucket({ baseUrl, serviceKey, fetchImpl }),
     AUTH_USER_ID: authUserId,
     EUREKA_LOCAL_READ_ONLY: readOnly ? "true" : undefined,

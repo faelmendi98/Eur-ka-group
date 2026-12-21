@@ -292,6 +292,9 @@ export function createHandler({
           || !(file instanceof File)) {
           return fail(400, "Complétez le compte, le métier, le mot de passe et le document d’adhésion.", "validation_error");
         }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return fail(400, "Adresse e-mail invalide.", "invalid_email");
+        }
         if (file.size === 0 || file.size > 20 * 1024 * 1024) {
           return fail(413, "Le document doit être compris entre 1 octet et 20 Mo.", "file_size");
         }
