@@ -8,6 +8,7 @@ export interface V1Env {
   OWNER_BOOTSTRAP_EMAIL?: string;
   OWNER_BOOTSTRAP_TOKEN?: string;
   EUREKA_TEST_MODE?: string;
+  EUREKA_LOCAL_READ_ONLY?: string;
 }
 
 type Role = "freelance" | "mandataire" | "admin_metier" | "admin_eureka";
@@ -240,9 +241,9 @@ async function sessionState(env: V1Env, auth: Auth) {
       if(auth.globalAdmin){
         const identifiers=(await env.DB.prepare("SELECT id,display_name,eureka_email FROM users ORDER BY created_at").all<{id:string;display_name:string;eureka_email:string|null}>()).results;
         await Promise.all(identifiers.map((user:{id:string;display_name:string;eureka_email:string|null})=>ensureEurekaEmail(env,user.id,user.display_name,user.eureka_email)));
-        return (await env.DB.prepare("SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,COALESCE(tm.trade_id,'all-trades') trade_id,CASE WHEN gr.role='admin_eureka' THEN 'Tous les métiers' WHEN t.name IS NOT NULL THEN t.name ELSE 'Adhésion en attente' END trade_name,COALESCE(tm.role,gr.role,'pending') role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating,CASE WHEN EXISTS (SELECT 1 FROM membership_requests mr WHERE mr.user_id=u.id AND mr.status IN ('pending','needs_information')) THEN 1 ELSE 0 END has_pending_membership_request FROM users u LEFT JOIN trade_memberships tm ON tm.user_id=u.id AND tm.status='active' LEFT JOIN trades t ON t.id=tm.trade_id LEFT JOIN global_roles gr ON gr.user_id=u.id AND gr.role='admin_eureka' ORDER BY u.display_name").all()).results;
+        return (await env.DB.prepare("SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,tm.status membership_status,tm.suspended_until,COALESCE(tm.trade_id,'all-trades') trade_id,CASE WHEN gr.role='admin_eureka' THEN 'Tous les métiers' WHEN t.name IS NOT NULL THEN t.name ELSE 'Adhésion en attente' END trade_name,COALESCE(tm.role,gr.role,'pending') role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating,CASE WHEN EXISTS (SELECT 1 FROM membership_requests mr WHERE mr.user_id=u.id AND mr.status IN ('pending','needs_information')) THEN 1 ELSE 0 END has_pending_membership_request FROM users u LEFT JOIN trade_memberships tm ON tm.user_id=u.id AND tm.status='active' LEFT JOIN trades t ON t.id=tm.trade_id LEFT JOIN global_roles gr ON gr.user_id=u.id AND gr.role='admin_eureka' ORDER BY u.display_name").all()).results;
       }
-      if(tradeIds.length)return queryRows<Record<string,unknown>>(`SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,tm.trade_id,t.name trade_name,tm.role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating FROM trade_memberships tm JOIN users u ON u.id=tm.user_id JOIN trades t ON t.id=tm.trade_id WHERE tm.trade_id IN (${tradeIds.map(()=>"?").join(",")}) AND tm.status!='archived' ORDER BY u.display_name`,tradeIds);
+      if(tradeIds.length)return queryRows<Record<string,unknown>>(`SELECT u.id,u.display_name,u.email,u.eureka_email,u.status,tm.id membership_id,tm.status membership_status,tm.suspended_until,tm.trade_id,t.name trade_name,tm.role,tm.project_class,tm.credits,tm.reserved_credits,tm.rating FROM trade_memberships tm JOIN users u ON u.id=tm.user_id JOIN trades t ON t.id=tm.trade_id WHERE tm.trade_id IN (${tradeIds.map(()=>"?").join(",")}) AND tm.status!='archived' ORDER BY u.display_name`,tradeIds);
       return [];
     })(),
     auth.globalAdmin?Promise.resolve([]):tradeIds.length
@@ -517,7 +518,7 @@ async function handleMembershipRequests(request: Request, env: V1Env, auth: Auth
     if(!["freelance","mandataire"].includes(requestedRole))return fail("Type de compte invalide.",400);
     if(!(file instanceof File))return fail("Le document d’adhésion rempli est obligatoire.",400,"document_required");
     const trade=await env.DB.prepare("SELECT id FROM trades WHERE id=? AND status='active'").bind(tradeId).first(); if(!trade)return fail("Métier introuvable.",404);
-    const existing=await env.DB.prepare("SELECT id FROM trade_memberships WHERE trade_id=? AND user_id=? AND status IN ('active','pending')").bind(tradeId,auth.id).first(); if(existing)return fail("Vous appartenez déjà à ce métier.",409,"duplicate_membership");
+    const existing=await env.DB.prepare("SELECT id FROM trade_memberships WHERE trade_id=? AND user_id=? AND status IN ('active','pending','suspended')").bind(tradeId,auth.id).first(); if(existing)return fail("Vous appartenez déjà à ce métier ou votre accès est suspendu.",409,"duplicate_membership");
     const requestIdNew=id("memreq");
     try{await env.DB.prepare("INSERT INTO membership_requests (id,trade_id,user_id,requested_role,message) VALUES (?,?,?,?,?)").bind(requestIdNew,tradeId,auth.id,requestedRole,message||null).run();}
     catch{return fail("Une demande est déjà en attente.",409,"duplicate_request");}
@@ -534,7 +535,11 @@ async function handleMembershipRequests(request: Request, env: V1Env, auth: Auth
     if(!["pending","needs_information"].includes(String(row.status)))return fail("Cette demande a déjà été traitée.",409,"invalid_transition");
     const reason=cleanText(input.reason,1000);
     const statements=[env.DB.prepare("UPDATE membership_requests SET status=?,decision_reason=?,decided_by=?,decided_at=?,updated_at=? WHERE id=? AND status IN ('pending','needs_information')").bind(decision,reason||null,auth.id,now(),now(),requestId)];
-    if(decision==="accepted")statements.push(env.DB.prepare("INSERT INTO trade_memberships (id,trade_id,user_id,role,status,project_class,credits) VALUES (?,?,?,?, 'active',?,0)").bind(id("mem"),row.trade_id,row.user_id,row.requested_role,row.requested_role==="freelance"?"D":null));
+    if(decision==="accepted"){
+      const existing=await env.DB.prepare("SELECT id FROM trade_memberships WHERE trade_id=? AND user_id=? AND status IN ('active','pending','suspended')").bind(row.trade_id,row.user_id).first();
+      if(existing)return fail("Cet utilisateur appartient déjà à ce métier ou son accès est suspendu.",409,"duplicate_membership");
+      statements.push(env.DB.prepare("INSERT INTO trade_memberships (id,trade_id,user_id,role,status,project_class,credits) VALUES (?,?,?,?, 'active',?,0) ON CONFLICT(trade_id,user_id,role) DO UPDATE SET status='active',suspended_until=NULL,updated_at=? WHERE trade_memberships.status IN ('archived','rejected')").bind(id("mem"),row.trade_id,row.user_id,row.requested_role,row.requested_role==="freelance"?"D":null,now()));
+    }
     statements.push(env.DB.prepare("INSERT INTO notifications (id,trade_id,user_id,kind,title,message,target_path) VALUES (?,?,?,?,?,?,?)").bind(id("not"),row.trade_id,row.user_id,`membership_${decision}`,decision==="accepted"?"Adhésion acceptée":decision==="rejected"?"Adhésion refusée":"Complément demandé",reason||"Votre demande d’adhésion a été mise à jour.","/"));
     await env.DB.batch(statements); await audit(env,auth,`membership.${decision}`,"membership_request",requestId,String(row.trade_id));
     return reply({id:requestId,status:decision});
@@ -553,10 +558,30 @@ async function handleMemberUpdate(request: Request, env: V1Env, auth: Auth, memb
   const input=await body(request); if(!input)return fail("Données invalides.",400);
   const projectClass=input.projectClass===undefined?String(row.project_class||"D"):String(input.projectClass); const credits=input.credits===undefined?Number(row.credits):int(input.credits,0,100); const rating=input.rating===undefined?Number(row.rating):Number(input.rating); const status=input.status===undefined?String(row.status):String(input.status);
   if(!isClass(projectClass)||credits===null||!Number.isFinite(rating)||rating<0||rating>5||!["active","suspended"].includes(status))return fail("Classe, crédits, note ou statut invalide.",400);
-  const statements=[env.DB.prepare("UPDATE trade_memberships SET project_class=?,credits=?,rating=?,status=?,updated_at=? WHERE id=?").bind(projectClass,credits,rating,status,now(),membershipId)];
+  const statements=[env.DB.prepare("UPDATE trade_memberships SET project_class=?,credits=?,rating=?,status=?,suspended_until=CASE WHEN ?=1 THEN NULL ELSE suspended_until END,updated_at=? WHERE id=?").bind(projectClass,credits,rating,status,input.status===undefined?0:1,now(),membershipId)];
   if(credits!==Number(row.credits))statements.push(env.DB.prepare("INSERT INTO credit_movements (id,trade_id,membership_id,value_before,delta,value_after,reason,actor_user_id) VALUES (?,?,?,?,?,?,?,?)").bind(id("crm"),row.trade_id,membershipId,row.credits,credits-Number(row.credits),credits,"Ajustement administratif",auth.id));
   await env.DB.batch(statements); await audit(env,auth,"member.updated","trade_membership",membershipId,String(row.trade_id),{projectClass,credits,rating,status});
   return reply({id:membershipId,projectClass,credits,rating,status});
+}
+
+async function handleMemberAccess(request:Request,env:V1Env,auth:Auth,membershipId:string){
+  if(request.method!=="PATCH")return fail("Méthode non autorisée.",405);
+  const row=await env.DB.prepare("SELECT id,trade_id,user_id,role,status FROM trade_memberships WHERE id=?").bind(membershipId).first<{id:string;trade_id:string;user_id:string;role:string;status:string}>();
+  if(!row||!["freelance","mandataire"].includes(row.role)||row.status==="archived")return fail("Membre introuvable.",404,"member_not_found");
+  if(!(await requireTradeRole(env,auth,row.trade_id,["admin_metier"])))return fail("Accès refusé.",403,"forbidden");
+  if(row.user_id===auth.id)return fail("Vous ne pouvez pas modifier votre propre accès.",409,"self_action_forbidden");
+  const input=await body(request);
+  const status=input?.status;
+  if(status!=="active"&&status!=="suspended"&&status!=="archived")return fail("Statut invalide.",400,"validation_error");
+  if(!["active","suspended"].includes(row.status))return fail("Cet accès ne peut pas être modifié.",409,"invalid_transition");
+  const duration=input?.durationDays;
+  if(status!=="suspended"&&duration!=null)return fail("La durée concerne uniquement une suspension.",400,"validation_error");
+  if(duration!=null&&(typeof duration!=="number"||!Number.isInteger(duration)||duration<1||duration>3650))return fail("La durée doit être comprise entre 1 et 3650 jours.",400,"validation_error");
+  const suspendedUntil=status==="suspended"&&typeof duration==="number"?new Date(Date.now()+duration*86_400_000).toISOString():null;
+  const result=await env.DB.prepare("UPDATE trade_memberships SET status=?,suspended_until=?,updated_at=? WHERE id=? AND status IN ('active','suspended')").bind(status,suspendedUntil,now(),membershipId).run();
+  if(!result.meta.changes)return fail("L’accès a déjà été modifié.",409,"invalid_transition");
+  await audit(env,auth,`membership.${status}`,"trade_membership",membershipId,row.trade_id,{userId:row.user_id,suspendedUntil});
+  return reply({id:membershipId,status,suspendedUntil});
 }
 
 async function handleQuoteRequests(request: Request, env: V1Env, auth: Auth) {
@@ -1825,6 +1850,10 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="public"&&parts[1]==="trades"&&request.method==="GET")return reply({trades:(await env.DB.prepare("SELECT id,name FROM trades WHERE status='active' ORDER BY name").all()).results});
     if(parts[0]==="auth"&&parts[1])return handleAuth(request,env,parts[1]);
     const authResult=await authenticate(request,env);if(authResult instanceof Response)return authResult;const auth=authResult;
+    if(env.EUREKA_LOCAL_READ_ONLY!=="true"){
+      const currentTime=now();
+      await env.DB.prepare("UPDATE trade_memberships SET status='active',suspended_until=NULL,updated_at=? WHERE user_id=? AND status='suspended' AND suspended_until IS NOT NULL AND suspended_until<=?").bind(currentTime,auth.id,currentTime).run();
+    }
     if(!sameOrigin(request)&&["POST","PATCH","PUT","DELETE"].includes(request.method))return fail("Origine de la requête refusée.",403,"csrf_rejected");
     if(parts[0]==="session"&&request.method==="GET"&&parts[1]==="summary")return reply(await sessionSummary(env,auth));
     if(parts[0]==="session"&&request.method==="GET"&&(parts[1]==="details"||!parts[1]))return reply(await sessionState(env,auth));
@@ -1835,6 +1864,7 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="trade-settings")return handleTradeSettings(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="membership-requests")return handleMembershipRequests(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="share-folders")return handleShareFolders(request,env,auth);
+    if(parts[0]==="members"&&parts[1]&&parts[2]==="access")return handleMemberAccess(request,env,auth,parts[1]);
     if(parts[0]==="members"&&parts[1])return handleMemberUpdate(request,env,auth,parts[1]);
     if(parts[0]==="quote-requests")return handleQuoteRequests(request,env,auth);
     if(parts[0]==="quotes")return handleQuotes(request,env,auth,parts[1],parts[2]);

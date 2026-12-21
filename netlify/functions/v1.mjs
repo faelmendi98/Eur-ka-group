@@ -449,6 +449,7 @@ export function createHandler({
         const sessionResponse = await handleSupabaseV1(apiRequest, {
           sql,
           authUserId: authUser.id,
+          readOnly: env.EUREKA_LOCAL_READ_ONLY === "true",
           baseUrl,
           serviceKey,
           fetchImpl,
@@ -723,6 +724,7 @@ export function createHandler({
       const result = await handleSupabaseV1(apiRequest, {
         sql,
         authUserId: authUser.id,
+        readOnly: env.EUREKA_LOCAL_READ_ONLY === "true",
         baseUrl,
         serviceKey,
         fetchImpl,

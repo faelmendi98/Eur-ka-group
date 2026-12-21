@@ -3,9 +3,11 @@
 
 import { Fragment, type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { boardDropPosition } from "./board-drag";
-import { isParticipantTask } from "./participant-tasks";
+import { groupAssignedTasksByProject, isParticipantTask } from "./participant-tasks";
 import { isPendingPlatformUser } from "./admin-users";
 import LandingPage from "./landing-page";
+import GuiEditor from "./gui-editor";
+import { GuiCopy, GuiCopyProvider } from "./gui-copy";
 import { isApplicationEntry } from "./site-entry";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -23,7 +25,6 @@ const navByRole: Record<string, string[][]> = {
     ["Projets", "◇"],
     ["Mes tâches", "✓"],
     ["Ma boîte à outils", "▦"],
-    ["Mon bloc note", "▤"],
     ["Métiers", "◇"],
     ["Utilisateurs", "♙"],
     ["Finance", "€"],
@@ -33,7 +34,6 @@ const navByRole: Record<string, string[][]> = {
     ["Projets", "◇"],
     ["Mes tâches", "✓"],
     ["Ma boîte à outils", "▦"],
-    ["Mon bloc note", "▤"],
     ["Demandes de devis", "₣"],
     ["Facturation", "CHF"],
     ["Freelances", "♙"],
@@ -48,7 +48,6 @@ const navByRole: Record<string, string[][]> = {
     ["Projets", "◇"],
     ["Mes tâches", "✓"],
     ["Ma boîte à outils", "▦"],
-    ["Mon bloc note", "▤"],
     ["Tableau de missions", "☆"],
     ["Documents", "▤"],
   ],
@@ -57,12 +56,22 @@ const navByRole: Record<string, string[][]> = {
     ["Projets", "◇"],
     ["Mes tâches", "✓"],
     ["Ma boîte à outils", "▦"],
-    ["Mon bloc note", "▤"],
     ["Demandes de devis", "₣"],
     ["Devis", "✓"],
     ["Postulations", "♙"],
     ["Documents", "▤"],
   ],
+};
+
+const navCopyIds: Record<string, string> = {
+  "Accueil": "navAccueil.0", "Projets": "navProjets.0", "Mes tâches": "navTaches.0",
+  "Ma boîte à outils": "navOutils.0", "Métiers": "navMetiers.0",
+  "Utilisateurs": "navUtilisateurs.0", "Finance": "navFinance.0", "Demandes de devis": "navDemandesDevis.0",
+  "Facturation": "navFacturation.0", "Freelances": "navFreelances.0", "Mandataires": "navMandataires.0",
+  "Partage freelance": "navPartageFreelance.0", "Partage Mandataire": "navPartageMandataire.0",
+  "Demandes d’adhésion": "navAdhesion.0", "Paramètres métier": "navParametres.0",
+  "Tableau de missions": "navMissions.0", "Documents": "navDocuments.0", "Devis": "navDevis.0",
+  "Postulations": "navPostulations.0",
 };
 
 type SharedFile = { id: string; name: string; description: string; fileName: string; url: string; sourceFile?: File };
@@ -87,7 +96,7 @@ type AcceptedProject = { id: string; title: string; projectClass: string; credit
 type FreelancerState = { name: string; projectClass: string; credits: number; note: number };
 type PlatformRole = "Freelance" | "Mandataire" | "Admin métier" | "Admin Eurêka" | "En attente";
 type PlatformTrade = { id: string; name: string; adminName: string; adhesionDocument: SharedFile };
-type PlatformUser = { id: string; membershipId?: string; email?: string; eurekaEmail?: string; name: string; role: PlatformRole; tradeId: string; tradeName: string; status?: string; hasPendingMembershipRequest?: boolean; projectClass?: string; credits?: number; reservedCredits?: number; note?: number };
+type PlatformUser = { id: string; membershipId?: string; membershipStatus?: string; suspendedUntil?: string; email?: string; eurekaEmail?: string; name: string; role: PlatformRole; tradeId: string; tradeName: string; status?: string; hasPendingMembershipRequest?: boolean; projectClass?: string; credits?: number; reservedCredits?: number; note?: number };
 type MissionApplication = { id: string; projectId: string; freelancerId: string; tradeId: string };
 type MembershipRequest = { id: string; name: string; requestedRole: "Freelance" | "Mandataire"; tradeId: string; tradeName: string; document: SharedFile };
 type AdminInvitation = { id:string; name:string; email?:string; role:"Admin Eurêka"|"Admin métier"; tradeId?:string; tradeName:string; status:string; accountUserId?:string };
@@ -221,6 +230,7 @@ type MvpSharedProps = {
   onCreateMember:(values:{name:string;role:"freelance"|"mandataire";password:string})=>void;
   onUserStatus:(userId:string,status:"active"|"suspended")=>void;
   onDeleteUser:(userId:string)=>void;
+  onMemberAccess:(membershipId:string,status:"active"|"suspended"|"archived",durationDays?:number)=>Promise<{ok:boolean;error?:string}>;
   onDeleteTrade:(tradeId:string)=>void;
   onApplyToMission: (projectId: string, freelancerId: string) => void;
   onSelectFreelancer: (projectId: string, freelancerId: string) => void;
@@ -989,16 +999,12 @@ function ProjectSessions({ projectTitle, role }: { projectTitle: string; role: s
       <section className="sessions-wheel" aria-label="Historique et prochaines séances">
         <div className="sessions-head">
           <div>
-            <span>SUIVI DES SÉANCES</span>
-            <h3>Historique et séances à venir</h3>
+            <span data-gui-copy="copy0001"><GuiCopy id="copy0001.0" /></span>
+            <h3 data-gui-copy="copy0002"><GuiCopy id="copy0002.0" /></h3>
           </div>
           <div>
-            <button onClick={() => move(-1)} aria-label="Voir les séances précédentes">
-              ‹
-            </button>
-            <button onClick={() => move(1)} aria-label="Voir les séances suivantes">
-              ›
-            </button>
+            <button data-gui-copy="copy0003" onClick={() => move(-1)} aria-label="Voir les séances précédentes"><GuiCopy id="copy0003.0" /></button>
+            <button data-gui-copy="copy0004" onClick={() => move(1)} aria-label="Voir les séances suivantes"><GuiCopy id="copy0004.0" /></button>
           </div>
         </div>
         <div className="sessions-track" ref={trackRef}>
@@ -1019,32 +1025,27 @@ function ProjectSessions({ projectTitle, role }: { projectTitle: string; role: s
               <div className="session-index">{index + 1}</div>
               <span className="session-state">{session.status}</span>
               <h4>{projectTitle}</h4>
-              <small>OBJECTIF DE LA SÉANCE</small>
+              <small data-gui-copy="copy0005"><GuiCopy id="copy0005.0" /></small>
               <p>{session.objective}</p>
               <time>{session.date} 2026</time>
-              {session.mandatory && <b>JALON OBLIGATOIRE</b>}
-              <button
+              {session.mandatory && <b data-gui-copy="copy0006"><GuiCopy id="copy0006.0" /></b>}
+              <button data-gui-copy="copy0007"
                 className="session-open"
                 onClick={(event) => {
                   event.stopPropagation();
                   openSession(index);
                 }}
-              >
-                Ouvrir
-              </button>
+              ><GuiCopy id="copy0007.0" /></button>
             </article>
           ))}
         </div>
         <div className="sessions-legend">
-          <span>
-            <i></i>Historique
-          </span>
-          <span>
-            <i></i>Prochaine séance
-          </span>
-          <span>
-            <i></i>À venir
-          </span>
+          <span data-gui-copy="copy1216">
+            <i></i><GuiCopy id="copy1216.0" /></span>
+          <span data-gui-copy="copy1217">
+            <i></i><GuiCopy id="copy1217.0" /></span>
+          <span data-gui-copy="copy1218">
+            <i></i><GuiCopy id="copy1218.0" /></span>
         </div>
       </section>
       {openedSession && openedIndex !== null && (
@@ -1060,9 +1061,7 @@ function ProjectSessions({ projectTitle, role }: { projectTitle: string; role: s
                   {openedSession.objective} · {openedSession.date} 2026
                 </p>
               </div>
-              <button className="project-close" onClick={() => setOpenedIndex(null)} aria-label="Fermer la séance">
-                ×
-              </button>
+              <button data-gui-copy="copy0008" className="project-close" onClick={() => setOpenedIndex(null)} aria-label="Fermer la séance"><GuiCopy id="copy0008.0" /></button>
             </div>
             <nav className="project-tabs session-detail-tabs" aria-label="Contenu de la séance">
               {["Documents", "Résumé"].map((tab) => (
@@ -1076,17 +1075,13 @@ function ProjectSessions({ projectTitle, role }: { projectTitle: string; role: s
                 <>
                   <div className="session-section-heading">
                     <div>
-                      <span>FICHIERS DE LA SÉANCE</span>
-                      <h3>Documents partagés</h3>
+                      <span data-gui-copy="copy0009"><GuiCopy id="copy0009.0" /></span>
+                      <h3 data-gui-copy="copy0010"><GuiCopy id="copy0010.0" /></h3>
                     </div>
                     <div className="session-upload-actions">
-                      <label>
-                        ＋ Ajouter comme Freelance
-                        <input type="file" accept=".pdf,.one,.onepkg,.step,.stp,.doc,.docx,.xlsx" onChange={(event) => addFile(openedIndex, "Freelance", event.target.files?.[0])} />
+                      <label data-gui-copy="copy1219"><GuiCopy id="copy1219.0" /><input type="file" accept=".pdf,.one,.onepkg,.step,.stp,.doc,.docx,.xlsx" onChange={(event) => addFile(openedIndex, "Freelance", event.target.files?.[0])} />
                       </label>
-                      <label>
-                        ＋ Ajouter comme Mandataire
-                        <input type="file" accept=".pdf,.one,.onepkg,.step,.stp,.doc,.docx,.xlsx" onChange={(event) => addFile(openedIndex, "Mandataire", event.target.files?.[0])} />
+                      <label data-gui-copy="copy1220"><GuiCopy id="copy1220.0" /><input type="file" accept=".pdf,.one,.onepkg,.step,.stp,.doc,.docx,.xlsx" onChange={(event) => addFile(openedIndex, "Mandataire", event.target.files?.[0])} />
                       </label>
                     </div>
                   </div>
@@ -1099,11 +1094,11 @@ function ProjectSessions({ projectTitle, role }: { projectTitle: string; role: s
                             <b>{doc.name}</b>
                             <span>Ajouté par {doc.author}</span>
                           </div>
-                          <button aria-label={`Ouvrir ${doc.name}`}>Ouvrir</button>
+                          <button data-gui-copy="copy0011" aria-label={`Ouvrir ${doc.name}`}><GuiCopy id="copy0011.0" /></button>
                         </article>
                       ))
                     ) : (
-                      <div className="empty-session-docs">Aucun document ajouté à cette séance.</div>
+                      <div data-gui-copy="copy0012" className="empty-session-docs"><GuiCopy id="copy0012.0" /></div>
                     )}
                   </div>
                 </>
@@ -1111,16 +1106,16 @@ function ProjectSessions({ projectTitle, role }: { projectTitle: string; role: s
                 <>
                   <div className="session-section-heading">
                     <div>
-                      <span>COMPTE RENDU</span>
-                      <h3>Résumé de la séance</h3>
+                      <span data-gui-copy="copy0013"><GuiCopy id="copy0013.0" /></span>
+                      <h3 data-gui-copy="copy0014"><GuiCopy id="copy0014.0" /></h3>
                     </div>
                     <em>{workflowLabel}</em>
                   </div>
                   <div className={`pv-workflow ${isValidated ? "validated" : isRecentSession ? "pending" : "locked"}`}>
-                    <i>{isValidated ? "✓" : isRecentSession ? "24 h" : "🔒"}</i>
+                    <i data-gui-copy="copy0015">{isValidated ? <GuiCopy id="copy0015.0" /> : isRecentSession ? <GuiCopy id="copy0015.1" /> : <GuiCopy id="copy0015.2" />}</i>
                     <div>
-                      <b>{isValidated ? "Procès-verbal validé" : isRecentSession ? "Circuit de validation en cours" : "Résumé verrouillé"}</b>
-                      <span>{isValidated ? "Ce résumé a été validé par le mandataire et ne peut plus être modifié." : isRecentSession ? "Le freelance complète le PV sous 24 h, puis le mandataire le valide." : "La période de saisie est terminée. Le contenu reste consultable uniquement."}</span>
+                      <b data-gui-copy="copy0016">{isValidated ? <GuiCopy id="copy0016.0" /> : isRecentSession ? <GuiCopy id="copy0016.1" /> : <GuiCopy id="copy0016.2" />}</b>
+                      <span data-gui-copy="copy0017">{isValidated ? <GuiCopy id="copy0017.0" /> : isRecentSession ? <GuiCopy id="copy0017.1" /> : <GuiCopy id="copy0017.2" />}</span>
                     </div>
                   </div>
                   <div className={`session-summary-grid ${summaryLocked ? "read-only" : ""}`}>
@@ -1132,9 +1127,9 @@ function ProjectSessions({ projectTitle, role }: { projectTitle: string; role: s
                     ))}
                   </div>
                   <div className="summary-save">
-                    {canFreelanceEdit && <button>Enregistrer et envoyer au mandataire</button>}
-                    {canMandataireValidate && <button onClick={() => setValidatedSessions((current) => [...current, openedIndex])}>✓ Valider définitivement le PV</button>}
-                    {summaryLocked && !canMandataireValidate && <span className="summary-locked">🔒 Aucune modification possible</span>}
+                    {canFreelanceEdit && <button data-gui-copy="copy0018"><GuiCopy id="copy0018.0" /></button>}
+                    {canMandataireValidate && <button data-gui-copy="copy0019" onClick={() => setValidatedSessions((current) => [...current, openedIndex])}><GuiCopy id="copy0019.0" /></button>}
+                    {summaryLocked && !canMandataireValidate && <span data-gui-copy="copy0020" className="summary-locked"><GuiCopy id="copy0020.0" /></span>}
                   </div>
                 </>
               )}
@@ -1241,28 +1236,28 @@ function QuoteRequestsBoard() {
     <section className="quote-workspace">
       <div className="quote-workspace-head">
         <div>
-          <span>FLUX MANDATAIRES → ADMIN MÉTIER</span>
-          <h3>Demandes reçues</h3>
-          <p>Cliquez sur un devis pour ouvrir sa fiche complète et configurer la proposition.</p>
+          <span data-gui-copy="copy0021"><GuiCopy id="copy0021.0" /></span>
+          <h3 data-gui-copy="copy0022"><GuiCopy id="copy0022.0" /></h3>
+          <p data-gui-copy="copy0023"><GuiCopy id="copy0023.0" /></p>
         </div>
-        <button>＋ Créer un devis manuel</button>
+        <button data-gui-copy="copy0024"><GuiCopy id="copy0024.0" /></button>
       </div>
       <div className="quote-kpis">
         <article>
-          <b>3</b>
-          <span>Nouvelles demandes</span>
+          <b data-gui-copy="copy0025"><GuiCopy id="copy0025.0" /></b>
+          <span data-gui-copy="copy0026"><GuiCopy id="copy0026.0" /></span>
         </article>
         <article>
-          <b>2</b>
-          <span>À chiffrer</span>
+          <b data-gui-copy="copy0027"><GuiCopy id="copy0027.0" /></b>
+          <span data-gui-copy="copy0028"><GuiCopy id="copy0028.0" /></span>
         </article>
         <article>
-          <b>1</b>
-          <span>Négociation en cours</span>
+          <b data-gui-copy="copy0029"><GuiCopy id="copy0029.0" /></b>
+          <span data-gui-copy="copy0030"><GuiCopy id="copy0030.0" /></span>
         </article>
         <article>
-          <b>5 j</b>
-          <span>Délai moyen de réponse</span>
+          <b data-gui-copy="copy0031"><GuiCopy id="copy0031.0" /></b>
+          <span data-gui-copy="copy0032"><GuiCopy id="copy0032.0" /></span>
         </article>
       </div>
       <div className="quote-card-grid">
@@ -1281,7 +1276,7 @@ function QuoteRequestsBoard() {
               <b>Classe {request.rank}</b>
               <b>{request.credits} crédits</b>
             </div>
-            <small>Ouvrir le devis →</small>
+            <small data-gui-copy="copy0033"><GuiCopy id="copy0033.0" /></small>
           </button>
         ))}
       </div>
@@ -1296,9 +1291,7 @@ function QuoteRequestsBoard() {
                   {selected.client} · Reçue {selected.received}
                 </p>
               </div>
-              <button className="project-close" onClick={() => setSelected(null)} aria-label="Fermer le devis">
-                ×
-              </button>
+              <button data-gui-copy="copy0034" className="project-close" onClick={() => setSelected(null)} aria-label="Fermer le devis"><GuiCopy id="copy0034.0" /></button>
             </div>
             <nav className="project-tabs quote-tabs" aria-label="Informations du devis">
               {tabs.map((item) => (
@@ -1314,15 +1307,15 @@ function QuoteRequestsBoard() {
               </div>
               <div className="quote-document-stage">
                 <div className="quote-document-stage-head">
-                  <div><span>DOCUMENTS DU DEVIS</span><h3>{tab}</h3><p>Les informations sont complétées dans les fichiers Word ou Excel, puis déposées ici.</p></div>
-                  <label>＋ Déposer un document<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const format = (file.name.split(".").pop() || "FICHIER").toUpperCase(); setStageUploads((current) => ({ ...current, [tab]: [...(current[tab] || []), { name: file.name, format }] })); }} /></label>
+                  <div><span data-gui-copy="copy0035"><GuiCopy id="copy0035.0" /></span><h3>{tab}</h3><p data-gui-copy="copy0036"><GuiCopy id="copy0036.0" /></p></div>
+                  <label data-gui-copy="copy1221"><GuiCopy id="copy1221.0" /><input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; const format = (file.name.split(".").pop() || "FICHIER").toUpperCase(); setStageUploads((current) => ({ ...current, [tab]: [...(current[tab] || []), { name: file.name, format }] })); }} /></label>
                 </div>
                 <div className="quote-stage-file-grid">
                   {[...stageDocuments[tab], ...(stageUploads[tab] || []).map((file) => ({ ...file, type: file.format, author: "Vous", status: "Ajouté à l’instant" }))].map((document, index) => (
                     <article key={`${document.name}-${index}`}>
-                      <i><b>{document.format}</b><span>▤</span></i>
+                      <i><b>{document.format}</b><span data-gui-copy="copy0037"><GuiCopy id="copy0037.0" /></span></i>
                       <div><small>{document.status}</small><h4>{document.name}</h4><p>Type de fichier : {document.type} · Déposé par {document.author}</p></div>
-                      <button>Consulter</button>
+                      <button data-gui-copy="copy0038"><GuiCopy id="copy0038.0" /></button>
                     </article>
                   ))}
                 </div>
@@ -1330,27 +1323,27 @@ function QuoteRequestsBoard() {
               {false && tab === "Demande" && (
                 <div className="quote-tab-content">
                   <div className="client-budget">
-                    <i>₣</i>
+                    <i data-gui-copy="copy0039"><GuiCopy id="copy0039.0" /></i>
                     <div>
-                      <b>Attente du mandataire</b>
+                      <b data-gui-copy="copy0040"><GuiCopy id="copy0040.0" /></b>
                       <span>{selected?.budget}</span>
                     </div>
                   </div>
                   <div className="quote-request-summary">
                     <article>
-                      <span>DESCRIPTION DU BESOIN</span>
+                      <span data-gui-copy="copy0041"><GuiCopy id="copy0041.0" /></span>
                       <p>{selected?.need}</p>
                     </article>
                     <article>
-                      <span>MANDATAIRE</span>
+                      <span data-gui-copy="copy0042"><GuiCopy id="copy0042.0" /></span>
                       <b>{selected?.client}</b>
-                      <small>Client vérifié · R&D Horlogerie</small>
+                      <small data-gui-copy="copy0043"><GuiCopy id="copy0043.0" /></small>
                     </article>
                     <article>
-                      <span>DOCUMENTS REÇUS</span>
+                      <span data-gui-copy="copy0044"><GuiCopy id="copy0044.0" /></span>
                       <b>{selected?.document}</b>
                       <small>{selected?.documentType} · {selected?.documentFormat} · Déposé par {selected?.client}</small>
-                      <button className="quote-document-link" onClick={() => setTab("Document mandataire")}>Consulter le document →</button>
+                      <button data-gui-copy="copy0045" className="quote-document-link" onClick={() => setTab("Document mandataire")}><GuiCopy id="copy0045.0" /></button>
                     </article>
                   </div>
                 </div>
@@ -1358,20 +1351,20 @@ function QuoteRequestsBoard() {
               {false && tab === "Document mandataire" && (
                 <div className="quote-tab-content quote-mandate-document">
                   <div className="quote-document-card">
-                    <div className="template-file-icon"><b>{selected?.documentFormat}</b><i>▤</i></div>
-                    <span>DOCUMENT DÉPOSÉ PAR LE MANDATAIRE</span>
+                    <div className="template-file-icon"><b>{selected?.documentFormat}</b><i data-gui-copy="copy0046"><GuiCopy id="copy0046.0" /></i></div>
+                    <span data-gui-copy="copy0047"><GuiCopy id="copy0047.0" /></span>
                     <h3>{selected?.document}</h3>
                     <strong>Type de fichier : {selected?.documentType} · {selected?.documentFormat}</strong>
-                    <p>Ce document contient les informations et les paramètres transmis par le mandataire pour permettre à l’administrateur métier de préparer le devis.</p>
+                    <p data-gui-copy="copy0048"><GuiCopy id="copy0048.0" /></p>
                     <small>Déposé par <b>{selected?.client}</b> · {selected?.received}</small>
                   </div>
                   <div className="quote-document-preview">
-                    <span>APERÇU DU DOCUMENT</span>
+                    <span data-gui-copy="copy0049"><GuiCopy id="copy0049.0" /></span>
                     <h3>Demande de devis — {selected?.title}</h3>
-                    <div><b>Mandataire</b><p>{selected?.client}</p></div>
-                    <div><b>Besoin communiqué</b><p>{selected?.need}</p></div>
-                    <div><b>Budget souhaité</b><p>{selected?.budget}</p></div>
-                    <em>Le modèle Word ou Excel définitif sera configuré plus tard dans l’espace mandataire.</em>
+                    <div><b data-gui-copy="copy0050"><GuiCopy id="copy0050.0" /></b><p>{selected?.client}</p></div>
+                    <div><b data-gui-copy="copy0051"><GuiCopy id="copy0051.0" /></b><p>{selected?.need}</p></div>
+                    <div><b data-gui-copy="copy0052"><GuiCopy id="copy0052.0" /></b><p>{selected?.budget}</p></div>
+                    <em data-gui-copy="copy0053"><GuiCopy id="copy0053.0" /></em>
                   </div>
                 </div>
               )}
@@ -1379,110 +1372,106 @@ function QuoteRequestsBoard() {
                 <div className="quote-tab-content mandate-parameters">
                   <div className="mandate-parameters-head">
                     <div>
-                      <span>CONFIGURATION TRANSMISE AVEC LA DEMANDE</span>
-                      <h3>Résumé des paramètres sélectionnés</h3>
-                      <p>Ces choix ont été renseignés par le mandataire. Ils sont en lecture seule et servent de base au chiffrage de l’admin métier.</p>
+                      <span data-gui-copy="copy0054"><GuiCopy id="copy0054.0" /></span>
+                      <h3 data-gui-copy="copy0055"><GuiCopy id="copy0055.0" /></h3>
+                      <p data-gui-copy="copy0056"><GuiCopy id="copy0056.0" /></p>
                     </div>
-                    <em>12 paramètres reçus</em>
+                    <em data-gui-copy="copy0057"><GuiCopy id="copy0057.0" /></em>
                   </div>
                   <div className="mandate-parameter-groups">
                     <section>
-                      <span>1 · PÉRIMÈTRE DU PROJET</span>
+                      <span data-gui-copy="copy0058"><GuiCopy id="copy0058.0" /></span>
                       <article>
-                        <small>TYPE DE DEMANDE</small>
-                        <b>Adaptation sur mouvement existant</b>
+                        <small data-gui-copy="copy0059"><GuiCopy id="copy0059.0" /></small>
+                        <b data-gui-copy="copy0060"><GuiCopy id="copy0060.0" /></b>
                       </article>
                       <article>
-                        <small>MOUVEMENT DE BASE</small>
-                        <b>Calibre mécanique fourni par le mandataire</b>
+                        <small data-gui-copy="copy0061"><GuiCopy id="copy0061.0" /></small>
+                        <b data-gui-copy="copy0062"><GuiCopy id="copy0062.0" /></b>
                       </article>
                       <article>
-                        <small>COMPLICATION PRINCIPALE</small>
-                        <b>Petite seconde décentrée</b>
+                        <small data-gui-copy="copy0063"><GuiCopy id="copy0063.0" /></small>
+                        <b data-gui-copy="copy0064"><GuiCopy id="copy0064.0" /></b>
                       </article>
                       <article>
-                        <small>EXCLUSIVITÉ DEMANDÉE</small>
-                        <b>Architecture réservée au mandataire</b>
-                      </article>
-                    </section>
-                    <section>
-                      <span>2 · NIVEAU TECHNIQUE</span>
-                      <article>
-                        <small>NIVEAU DE FINITION</small>
-                        <b>Haute horlogerie</b>
-                      </article>
-                      <article>
-                        <small>RÉSERVE DE MARCHE CIBLE</small>
-                        <b>Supérieure à 60 heures</b>
-                      </article>
-                      <article>
-                        <small>FRÉQUENCE DU MOUVEMENT</small>
-                        <b>3 Hz · 21’600 alternances/heure</b>
-                      </article>
-                      <article>
-                        <small>TOLÉRANCES</small>
-                        <b>Standard R&D Horlogerie renforcé</b>
+                        <small data-gui-copy="copy0065"><GuiCopy id="copy0065.0" /></small>
+                        <b data-gui-copy="copy0066"><GuiCopy id="copy0066.0" /></b>
                       </article>
                     </section>
                     <section>
-                      <span>3 · LIVRABLES ATTENDUS</span>
+                      <span data-gui-copy="copy0067"><GuiCopy id="copy0067.0" /></span>
                       <article>
-                        <small>CONSTRUCTION CAO</small>
-                        <b>Maquette 3D complète sous Inventor</b>
+                        <small data-gui-copy="copy0068"><GuiCopy id="copy0068.0" /></small>
+                        <b data-gui-copy="copy0069"><GuiCopy id="copy0069.0" /></b>
                       </article>
                       <article>
-                        <small>MISE EN PLANS</small>
-                        <b>Dossier complet de fabrication</b>
+                        <small data-gui-copy="copy0070"><GuiCopy id="copy0070.0" /></small>
+                        <b data-gui-copy="copy0071"><GuiCopy id="copy0071.0" /></b>
                       </article>
                       <article>
-                        <small>PROTOTYPE</small>
-                        <b>Assemblage et contrôle fonctionnel requis</b>
+                        <small data-gui-copy="copy0072"><GuiCopy id="copy0072.0" /></small>
+                        <b data-gui-copy="copy0073"><GuiCopy id="copy0073.0" /></b>
                       </article>
                       <article>
-                        <small>DOCUMENTATION FINALE</small>
-                        <b>Nomenclature, calculs et dossier de validation</b>
+                        <small data-gui-copy="copy0074"><GuiCopy id="copy0074.0" /></small>
+                        <b data-gui-copy="copy0075"><GuiCopy id="copy0075.0" /></b>
                       </article>
                     </section>
                     <section>
-                      <span>4 · ORGANISATION & CONTRAINTES</span>
+                      <span data-gui-copy="copy0076"><GuiCopy id="copy0076.0" /></span>
                       <article>
-                        <small>DÉLAI SOUHAITÉ</small>
-                        <b>Livraison sous 6 semaines</b>
+                        <small data-gui-copy="copy0077"><GuiCopy id="copy0077.0" /></small>
+                        <b data-gui-copy="copy0078"><GuiCopy id="copy0078.0" /></b>
                       </article>
                       <article>
-                        <small>JALONS DE SUIVI</small>
-                        <b>3 jalons obligatoires + 2 revues techniques</b>
+                        <small data-gui-copy="copy0079"><GuiCopy id="copy0079.0" /></small>
+                        <b data-gui-copy="copy0080"><GuiCopy id="copy0080.0" /></b>
                       </article>
                       <article>
-                        <small>MODE DE FACTURATION PRÉFÉRÉ</small>
-                        <b>Paiement en 3 fois</b>
+                        <small data-gui-copy="copy0081"><GuiCopy id="copy0081.0" /></small>
+                        <b data-gui-copy="copy0082"><GuiCopy id="copy0082.0" /></b>
                       </article>
                       <article>
-                        <small>CONFIDENTIALITÉ</small>
-                        <b>NDA renforcé · accès strictement limité</b>
+                        <small data-gui-copy="copy0083"><GuiCopy id="copy0083.0" /></small>
+                        <b data-gui-copy="copy0084"><GuiCopy id="copy0084.0" /></b>
+                      </article>
+                    </section>
+                    <section>
+                      <span data-gui-copy="copy0085"><GuiCopy id="copy0085.0" /></span>
+                      <article>
+                        <small data-gui-copy="copy0086"><GuiCopy id="copy0086.0" /></small>
+                        <b data-gui-copy="copy0087"><GuiCopy id="copy0087.0" /></b>
+                      </article>
+                      <article>
+                        <small data-gui-copy="copy0088"><GuiCopy id="copy0088.0" /></small>
+                        <b data-gui-copy="copy0089"><GuiCopy id="copy0089.0" /></b>
+                      </article>
+                      <article>
+                        <small data-gui-copy="copy0090"><GuiCopy id="copy0090.0" /></small>
+                        <b data-gui-copy="copy0091"><GuiCopy id="copy0091.0" /></b>
+                      </article>
+                      <article>
+                        <small data-gui-copy="copy0092"><GuiCopy id="copy0092.0" /></small>
+                        <b data-gui-copy="copy0093"><GuiCopy id="copy0093.0" /></b>
                       </article>
                     </section>
                   </div>
                   <div className="parameter-impact">
-                    <i>◇</i>
+                    <i data-gui-copy="copy0094"><GuiCopy id="copy0094.0" /></i>
                     <div>
-                      <b>Impact estimé sur le devis</b>
-                      <span>Les choix « haute horlogerie », « dossier de plans complet », « prototype requis » et « exclusivité » augmentent le niveau de complexité, la durée et le prix estimé.</span>
+                      <b data-gui-copy="copy0095"><GuiCopy id="copy0095.0" /></b>
+                      <span data-gui-copy="copy0096"><GuiCopy id="copy0096.0" /></span>
                     </div>
-                    <button onClick={() => setTab("Chiffrage")}>Utiliser pour le chiffrage →</button>
+                    <button data-gui-copy="copy0097" onClick={() => setTab("Chiffrage")}><GuiCopy id="copy0097.0" /></button>
                   </div>
                 </div>
               )}
               {false && tab === "Chiffrage" && (
                 <div className="quote-tab-content">
                   <div className="quote-fields">
-                    <label>
-                      PRIX PROPOSÉ
-                      <input value={price} onChange={(event) => setPrice(event.target.value)} />
+                    <label data-gui-copy="copy1222"><GuiCopy id="copy1222.0" /><input value={price} onChange={(event) => setPrice(event.target.value)} />
                     </label>
-                    <label>
-                      CLASSE DU PROJET
-                      <select
+                    <label data-gui-copy="copy1223"><GuiCopy id="copy1223.0" /><select
                         value={rank}
                         onChange={(event) => {
                           setRank(event.target.value);
@@ -1494,21 +1483,13 @@ function QuoteRequestsBoard() {
                         ))}
                       </select>
                     </label>
-                    <label>
-                      CRÉDITS DU PROJET
-                      <input type="number" min="1" max="100" value={credits} onChange={(event) => setCredits(event.target.value)} />
+                    <label data-gui-copy="copy1224"><GuiCopy id="copy1224.0" /><input type="number" min="1" max="100" value={credits} onChange={(event) => setCredits(event.target.value)} />
                     </label>
-                    <label>
-                      DURÉE ESTIMÉE
-                      <input value={duration} onChange={(event) => setDuration(event.target.value)} />
+                    <label data-gui-copy="copy1225"><GuiCopy id="copy1225.0" /><input value={duration} onChange={(event) => setDuration(event.target.value)} />
                     </label>
-                    <label className="wide">
-                      PÉRIMÈTRE INCLUS
-                      <textarea defaultValue="Étude technique, construction CAO, dossier de plans et suivi des trois jalons obligatoires." />
+                    <label data-gui-copy="copy1226" className="wide"><GuiCopy id="copy1226.0" /><textarea defaultValue="Étude technique, construction CAO, dossier de plans et suivi des trois jalons obligatoires." />
                     </label>
-                    <label className="wide">
-                      LIVRABLES
-                      <textarea defaultValue="Maquette 3D, plans de fabrication, nomenclature et dossier de validation." />
+                    <label data-gui-copy="copy1227" className="wide"><GuiCopy id="copy1227.0" /><textarea defaultValue="Maquette 3D, plans de fabrication, nomenclature et dossier de validation." />
                     </label>
                   </div>
                 </div>
@@ -1516,60 +1497,42 @@ function QuoteRequestsBoard() {
               {false && tab === "Facturation" && (
                 <div className="quote-tab-content">
                   <div className="quote-fields billing-tab">
-                    <label className="wide">
-                      MODE DE FACTURATION
-                      <select value={billing} onChange={(event) => setBilling(event.target.value)}>
+                    <label data-gui-copy="copy1228" className="wide"><GuiCopy id="copy1228.0" /><select value={billing} onChange={(event) => setBilling(event.target.value)}>
                         <option>Paiement en 3 fois · 30 % / 40 % / 30 %</option>
                         <option>Forfait à la livraison</option>
                         <option>Facturation à l’heure</option>
                         <option>Facturation à la demi-journée</option>
                       </select>
                     </label>
-                    <label>
-                      ACOMPTE
-                      <input defaultValue="30 % · CHF 6’450" />
+                    <label data-gui-copy="copy1229"><GuiCopy id="copy1229.0" /><input defaultValue="30 % · CHF 6’450" />
                     </label>
-                    <label>
-                      JALON INTERMÉDIAIRE
-                      <input defaultValue="40 % · CHF 8’600" />
+                    <label data-gui-copy="copy1230"><GuiCopy id="copy1230.0" /><input defaultValue="40 % · CHF 8’600" />
                     </label>
-                    <label>
-                      SOLDE FINAL
-                      <input defaultValue="30 % · CHF 6’450" />
+                    <label data-gui-copy="copy1231"><GuiCopy id="copy1231.0" /><input defaultValue="30 % · CHF 6’450" />
                     </label>
-                    <label>
-                      DÉLAI DE PAIEMENT
-                      <input defaultValue="30 jours" />
+                    <label data-gui-copy="copy1232"><GuiCopy id="copy1232.0" /><input defaultValue="30 jours" />
                     </label>
                   </div>
                   <div className="quote-adjustment">
-                    <b>Paramètres du domaine appliqués</b>
-                    <span>Ces options proviennent de l’onglet Paramétrage → Facturation et restent modifiables pour ce devis.</span>
+                    <b data-gui-copy="copy0098"><GuiCopy id="copy0098.0" /></b>
+                    <span data-gui-copy="copy0099"><GuiCopy id="copy0099.0" /></span>
                   </div>
                 </div>
               )}
               {false && tab === "Révision" && (
                 <div className="quote-tab-content">
                   <div className="quote-adjustment">
-                    <b>Faire baisser le prix de la proposition</b>
-                    <span>Réduisez le périmètre, adaptez la durée ou le mode de facturation, puis expliquez clairement la modification au mandataire.</span>
+                    <b data-gui-copy="copy0100"><GuiCopy id="copy0100.0" /></b>
+                    <span data-gui-copy="copy0101"><GuiCopy id="copy0101.0" /></span>
                   </div>
                   <div className="quote-fields">
-                    <label>
-                      NOUVEAU PRIX
-                      <input value={price} onChange={(event) => setPrice(event.target.value)} />
+                    <label data-gui-copy="copy1233"><GuiCopy id="copy1233.0" /><input value={price} onChange={(event) => setPrice(event.target.value)} />
                     </label>
-                    <label>
-                      NOUVELLE DURÉE
-                      <input value={duration} onChange={(event) => setDuration(event.target.value)} />
+                    <label data-gui-copy="copy1234"><GuiCopy id="copy1234.0" /><input value={duration} onChange={(event) => setDuration(event.target.value)} />
                     </label>
-                    <label className="wide">
-                      ÉLÉMENTS RETIRÉS OU MODIFIÉS
-                      <textarea placeholder="Ex. Mise en plans partielle au lieu du dossier complet…" />
+                    <label data-gui-copy="copy1235" className="wide"><GuiCopy id="copy1235.0" /><textarea placeholder="Ex. Mise en plans partielle au lieu du dossier complet…" />
                     </label>
-                    <label className="wide">
-                      MESSAGE AU MANDATAIRE
-                      <textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Expliquez les ajustements réalisés…" />
+                    <label data-gui-copy="copy1236" className="wide"><GuiCopy id="copy1236.0" /><textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="Expliquez les ajustements réalisés…" />
                     </label>
                   </div>
                 </div>
@@ -1577,35 +1540,35 @@ function QuoteRequestsBoard() {
               {false && tab === "Historique" && (
                 <div className="quote-tab-content">
                   <div className="quote-history">
-                    <span>HISTORIQUE DU DEVIS</span>
+                    <span data-gui-copy="copy0102"><GuiCopy id="copy0102.0" /></span>
                     <article>
-                      <i>1</i>
+                      <i data-gui-copy="copy0103"><GuiCopy id="copy0103.0" /></i>
                       <div>
-                        <b>Demande reçue du mandataire</b>
+                        <b data-gui-copy="copy0104"><GuiCopy id="copy0104.0" /></b>
                         <small>{selected?.received}</small>
                       </div>
                     </article>
                     {selected?.status !== "Nouvelle demande" && (
                       <article>
-                        <i>2</i>
+                        <i data-gui-copy="copy0105"><GuiCopy id="copy0105.0" /></i>
                         <div>
                           <b>Première proposition · {selected?.price}</b>
-                          <small>Envoyée par Claire Dubois</small>
+                          <small data-gui-copy="copy0106"><GuiCopy id="copy0106.0" /></small>
                         </div>
                       </article>
                     )}
                     {selected?.status === "Contre-proposition" && (
                       <article>
-                        <i>3</i>
+                        <i data-gui-copy="copy0107"><GuiCopy id="copy0107.0" /></i>
                         <div>
-                          <b>Prix jugé trop élevé par le mandataire</b>
-                          <small>Demande de révision reçue hier</small>
+                          <b data-gui-copy="copy0108"><GuiCopy id="copy0108.0" /></b>
+                          <small data-gui-copy="copy0109"><GuiCopy id="copy0109.0" /></small>
                         </div>
                       </article>
                     )}
                     {sent && (
                       <article className="latest">
-                        <i>✓</i>
+                        <i data-gui-copy="copy0110"><GuiCopy id="copy0110.0" /></i>
                         <div>
                           <b>Nouvelle proposition envoyée · {price}</b>
                           <small>
@@ -1618,8 +1581,8 @@ function QuoteRequestsBoard() {
                 </div>
               )}
               <footer className="quote-popup-actions">
-                <span>Aucune donnée n’est saisie directement sur la plateforme.</span>
-                <button className="primary">Partager les documents avec le mandataire</button>
+                <span data-gui-copy="copy0111"><GuiCopy id="copy0111.0" /></span>
+                <button data-gui-copy="copy0112" className="primary"><GuiCopy id="copy0112.0" /></button>
               </footer>
             </div>
           </section>
@@ -1654,15 +1617,15 @@ function AdminQuoteFlow({ quotes, onTransmit }: { quotes: QuoteRequest[]; onTran
     setForm({ projectClass: "C", credits: "30", price: "", eurekaQuoteNumber: `EUR-DEV-${String(quotes.indexOf(quote) + 1).padStart(3, "0")}`, eurekaProjectName: quote.projectName });
   };
   return <section className="mvp-workspace">
-    <div className="mvp-board-head"><div><span>DEMANDES REÇUES</span><h3>Demandes de devis</h3><p>Ouvrez une demande pour préparer et transmettre le devis Eurêka.</p></div></div>
-    <div className="mvp-card-grid">{pending.length ? pending.map((quote) => <button key={quote.id} onClick={() => open(quote)}><span>{quote.internalNumber}</span><h3>{quote.projectName}</h3><em>Ouvrir la demande →</em></button>) : <p className="mvp-empty">Aucune demande en attente.</p>}</div>
+    <div className="mvp-board-head"><div><span data-gui-copy="copy0113"><GuiCopy id="copy0113.0" /></span><h3 data-gui-copy="copy0114"><GuiCopy id="copy0114.0" /></h3><p data-gui-copy="copy0115"><GuiCopy id="copy0115.0" /></p></div></div>
+    <div className="mvp-card-grid">{pending.length ? pending.map((quote) => <button key={quote.id} onClick={() => open(quote)}><span>{quote.internalNumber}</span><h3>{quote.projectName}</h3><em data-gui-copy="copy0116"><GuiCopy id="copy0116.0" /></em></button>) : <p data-gui-copy="copy0117" className="mvp-empty"><GuiCopy id="copy0117.0" /></p>}</div>
     {selected && <div className="project-overlay" onMouseDown={() => setSelected(null)}><section className="project-popup mvp-form-popup" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="project-popup-head"><div><span>DEMANDE · {selected.internalNumber}</span><h2>{selected.projectName}</h2></div><button className="project-close" onClick={() => setSelected(null)}>×</button></div>
-      <div className="project-popup-body"><h3>Informations reçues du mandataire</h3><div className="mvp-received"><article><small>N° DU MANDATAIRE</small><b>{selected.mandataireNumber}</b></article><article><small>NOM DU PROJET</small><b>{selected.projectName}</b></article><article><small>DOCUMENT REÇU</small><a href={selected.requestFile.url} target="_blank" rel="noreferrer">{selected.requestFile.fileName}</a></article></div>
-      <h3>Informations du devis Eurêka</h3><div className="mvp-form-grid"><label>Classe du projet<select value={form.projectClass} onChange={(e) => setForm({...form, projectClass:e.target.value})}>{["D","C","B","A","S"].map(v=><option key={v}>{v}</option>)}</select></label><label>Nombre de crédits<input type="number" value={form.credits} onChange={(e)=>setForm({...form,credits:e.target.value})}/></label><label>Prix du projet (CHF)<input type="number" value={form.price} onChange={(e)=>setForm({...form,price:e.target.value})}/></label><label>N° de devis Eurêka<input value={form.eurekaQuoteNumber} onChange={(e)=>setForm({...form,eurekaQuoteNumber:e.target.value})}/></label><label>Nom du projet Eurêka<input value={form.eurekaProjectName} onChange={(e)=>setForm({...form,eurekaProjectName:e.target.value})}/></label></div>
-      <label className="mvp-check-field"><input type="checkbox" checked={addCounterQuote} onChange={(e)=>{setAddCounterQuote(e.target.checked);if(!e.target.checked)setFile(null)}}/><span><b>Ajouter un contre-devis</b><small>Facultatif pour cette transmission</small></span></label>
-      {addCounterQuote&&<label className="mvp-file-field mvp-optional-file">Contre-devis / devis Eurêka<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={(e)=>setFile(e.target.files?.[0]||null)}/><small>{file?.name || "Aucun fichier sélectionné"}</small></label>}
-      <div className="modal-actions"><button onClick={()=>setSelected(null)}>Annuler</button><button className="primary" disabled={!form.price || !form.eurekaQuoteNumber.trim() || !form.eurekaProjectName.trim() || (addCounterQuote&&!file)} onClick={submit}>Transmettre le devis au mandataire</button></div></div>
+      <div className="project-popup-head"><div><span>DEMANDE · {selected.internalNumber}</span><h2>{selected.projectName}</h2></div><button data-gui-copy="copy0118" className="project-close" onClick={() => setSelected(null)}><GuiCopy id="copy0118.0" /></button></div>
+      <div className="project-popup-body"><h3 data-gui-copy="copy0119"><GuiCopy id="copy0119.0" /></h3><div className="mvp-received"><article><small data-gui-copy="copy0120"><GuiCopy id="copy0120.0" /></small><b>{selected.mandataireNumber}</b></article><article><small data-gui-copy="copy0121"><GuiCopy id="copy0121.0" /></small><b>{selected.projectName}</b></article><article><small data-gui-copy="copy0122"><GuiCopy id="copy0122.0" /></small><a href={selected.requestFile.url} target="_blank" rel="noreferrer">{selected.requestFile.fileName}</a></article></div>
+      <h3 data-gui-copy="copy0123"><GuiCopy id="copy0123.0" /></h3><div className="mvp-form-grid"><label data-gui-copy="copy1237"><GuiCopy id="copy1237.0" /><select value={form.projectClass} onChange={(e) => setForm({...form, projectClass:e.target.value})}>{["D","C","B","A","S"].map(v=><option key={v}>{v}</option>)}</select></label><label data-gui-copy="copy1238"><GuiCopy id="copy1238.0" /><input type="number" value={form.credits} onChange={(e)=>setForm({...form,credits:e.target.value})}/></label><label data-gui-copy="copy1239"><GuiCopy id="copy1239.0" /><input type="number" value={form.price} onChange={(e)=>setForm({...form,price:e.target.value})}/></label><label data-gui-copy="copy1240"><GuiCopy id="copy1240.0" /><input value={form.eurekaQuoteNumber} onChange={(e)=>setForm({...form,eurekaQuoteNumber:e.target.value})}/></label><label data-gui-copy="copy1241"><GuiCopy id="copy1241.0" /><input value={form.eurekaProjectName} onChange={(e)=>setForm({...form,eurekaProjectName:e.target.value})}/></label></div>
+      <label className="mvp-check-field"><input type="checkbox" checked={addCounterQuote} onChange={(e)=>{setAddCounterQuote(e.target.checked);if(!e.target.checked)setFile(null)}}/><span><b data-gui-copy="copy0124"><GuiCopy id="copy0124.0" /></b><small data-gui-copy="copy0125"><GuiCopy id="copy0125.0" /></small></span></label>
+      {addCounterQuote&&<label data-gui-copy="copy1242" className="mvp-file-field mvp-optional-file"><GuiCopy id="copy1242.0" /><input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={(e)=>setFile(e.target.files?.[0]||null)}/><small>{file?.name || "Aucun fichier sélectionné"}</small></label>}
+      <div className="modal-actions"><button data-gui-copy="copy0126" onClick={()=>setSelected(null)}><GuiCopy id="copy0126.0" /></button><button data-gui-copy="copy0127" className="primary" disabled={!form.price || !form.eurekaQuoteNumber.trim() || !form.eurekaProjectName.trim() || (addCounterQuote&&!file)} onClick={submit}><GuiCopy id="copy0127.0" /></button></div></div>
     </section></div>}
   </section>;
 }
@@ -1672,26 +1635,26 @@ function MandataireQuoteFlow({ mode, quotes, onCreate, onAccept, onDecision }: {
   const [number,setNumber]=useState(""); const [name,setName]=useState(""); const [file,setFile]=useState<File|null>(null);
   const list=quotes.filter(q=>mode==="requests"?q.status==="pending":q.status==="sent");
   const create=()=>{if(!number.trim()||!name.trim()||!file)return;onCreate({mandataireNumber:number.trim(),projectName:name.trim(),requestFile:{id:`request-${Date.now()}`,name:"Demande de devis",description:"Document envoyé par le mandataire",fileName:file.name,url:"",sourceFile:file}});setCreateOpen(false);setNumber("");setName("");setFile(null)};
-  return <section className="mvp-workspace"><div className="mvp-board-head"><div><span>{mode==="requests"?"DEMANDES ENVOYÉES":"DEVIS REÇUS"}</span><h3>{mode==="requests"?"Demandes de devis":"Devis"}</h3></div>{mode==="requests"&&<button className="primary" onClick={()=>setCreateOpen(true)}>＋ Nouvelle demande de devis</button>}</div>
-  <div className="mvp-card-grid">{list.length?list.map(q=><button key={q.id} onClick={()=>setSelected(q)}><span>{mode==="requests"?q.mandataireNumber:q.eurekaQuoteNumber}</span><h3>{mode==="requests"?q.projectName:q.eurekaProjectName}</h3><em>{mode==="requests"?"En attente":"Consulter le devis →"}</em></button>):<p className="mvp-empty">{mode==="requests"?"Aucune demande en attente.":"Aucun devis reçu."}</p>}</div>
-  {createOpen&&<div className="modal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>MANDATAIRE</span><h2>Nouvelle demande de devis</h2></div><button onClick={()=>setCreateOpen(false)}>×</button></div><label>Numéro de devis personnel<input autoFocus value={number} onChange={e=>setNumber(e.target.value)} placeholder="DEV-2026-001"/></label><label>Nom du projet<input value={name} onChange={e=>setName(e.target.value)} placeholder="Petite seconde"/></label><label>Document Demande de devis<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label><div className="modal-actions"><button onClick={()=>setCreateOpen(false)}>Annuler</button><button className="primary" disabled={!number.trim()||!name.trim()||!file} onClick={create}>Demander un devis</button></div></section></div>}
-  {selected&&mode==="quotes"&&<div className="project-overlay" onMouseDown={()=>setSelected(null)}><section className="project-popup mvp-form-popup" onMouseDown={e=>e.stopPropagation()}><div className="project-popup-head"><div><span>DEVIS EURÊKA · {selected.eurekaQuoteNumber}</span><h2>{selected.eurekaProjectName}</h2></div><button className="project-close" onClick={()=>setSelected(null)}>×</button></div><div className="project-popup-body"><div className="mvp-received"><article><small>CLASSE</small><b>{selected.projectClass}</b></article><article><small>CRÉDITS</small><b>{selected.credits}</b></article><article><small>PRIX</small><b>CHF {selected.price?.toLocaleString("fr-CH")}</b></article><article><small>CONTRE-DEVIS</small>{selected.eurekaFile?<a href={selected.eurekaFile.url} target="_blank" rel="noreferrer">{selected.eurekaFile.fileName}</a>:<b>Non joint</b>}</article></div><div className="modal-actions"><button onClick={()=>{const message=window.prompt("Motif de la demande de modification :")||"";if(message){onDecision(selected.id,"revision",message);setSelected(null)}}}>Demander une modification</button><button onClick={()=>{if(window.confirm("Refuser ce devis ?")){onDecision(selected.id,"refuse");setSelected(null)}}}>Refuser</button><button className="primary" onClick={()=>{onAccept(selected.id);setSelected(null)}}>Accepter le devis</button></div></div></section></div>}
+  return <section className="mvp-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0128">{mode==="requests"?<GuiCopy id="copy0128.0" />:<GuiCopy id="copy0128.1" />}</span><h3 data-gui-copy="copy0129">{mode==="requests"?<GuiCopy id="copy0129.0" />:<GuiCopy id="copy0129.1" />}</h3></div>{mode==="requests"&&<button data-gui-copy="copy0130" className="primary" onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0130.0" /></button>}</div>
+  <div className="mvp-card-grid">{list.length?list.map(q=><button key={q.id} onClick={()=>setSelected(q)}><span>{mode==="requests"?q.mandataireNumber:q.eurekaQuoteNumber}</span><h3>{mode==="requests"?q.projectName:q.eurekaProjectName}</h3><em data-gui-copy="copy0131">{mode==="requests"?<GuiCopy id="copy0131.0" />:<GuiCopy id="copy0131.1" />}</em></button>):<p data-gui-copy="copy0132" className="mvp-empty">{mode==="requests"?<GuiCopy id="copy0132.0" />:<GuiCopy id="copy0132.1" />}</p>}</div>
+  {createOpen&&<div className="modal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0133"><GuiCopy id="copy0133.0" /></span><h2 data-gui-copy="copy0134"><GuiCopy id="copy0134.0" /></h2></div><button data-gui-copy="copy0135" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0135.0" /></button></div><label data-gui-copy="copy1243"><GuiCopy id="copy1243.0" /><input autoFocus value={number} onChange={e=>setNumber(e.target.value)} placeholder="DEV-2026-001"/></label><label data-gui-copy="copy1244"><GuiCopy id="copy1244.0" /><input value={name} onChange={e=>setName(e.target.value)} placeholder="Petite seconde"/></label><label data-gui-copy="copy1245"><GuiCopy id="copy1245.0" /><input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label><div className="modal-actions"><button data-gui-copy="copy0136" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0136.0" /></button><button data-gui-copy="copy0137" className="primary" disabled={!number.trim()||!name.trim()||!file} onClick={create}><GuiCopy id="copy0137.0" /></button></div></section></div>}
+  {selected&&mode==="quotes"&&<div className="project-overlay" onMouseDown={()=>setSelected(null)}><section className="project-popup mvp-form-popup" onMouseDown={e=>e.stopPropagation()}><div className="project-popup-head"><div><span>DEVIS EURÊKA · {selected.eurekaQuoteNumber}</span><h2>{selected.eurekaProjectName}</h2></div><button data-gui-copy="copy0138" className="project-close" onClick={()=>setSelected(null)}><GuiCopy id="copy0138.0" /></button></div><div className="project-popup-body"><div className="mvp-received"><article><small data-gui-copy="copy0139"><GuiCopy id="copy0139.0" /></small><b>{selected.projectClass}</b></article><article><small data-gui-copy="copy0140"><GuiCopy id="copy0140.0" /></small><b>{selected.credits}</b></article><article><small data-gui-copy="copy0141"><GuiCopy id="copy0141.0" /></small><b>CHF {selected.price?.toLocaleString("fr-CH")}</b></article><article><small data-gui-copy="copy0142"><GuiCopy id="copy0142.0" /></small>{selected.eurekaFile?<a href={selected.eurekaFile.url} target="_blank" rel="noreferrer">{selected.eurekaFile.fileName}</a>:<b data-gui-copy="copy0143"><GuiCopy id="copy0143.0" /></b>}</article></div><div className="modal-actions"><button data-gui-copy="copy0144" onClick={()=>{const message=window.prompt("Motif de la demande de modification :")||"";if(message){onDecision(selected.id,"revision",message);setSelected(null)}}}><GuiCopy id="copy0144.0" /></button><button data-gui-copy="copy0145" onClick={()=>{if(window.confirm("Refuser ce devis ?")){onDecision(selected.id,"refuse");setSelected(null)}}}><GuiCopy id="copy0145.0" /></button><button data-gui-copy="copy0146" className="primary" onClick={()=>{onAccept(selected.id);setSelected(null)}}><GuiCopy id="copy0146.0" /></button></div></div></section></div>}
   </section>;
 }
 
 function AdminShareFlow({ audience, folders, onCreateFolder, onAddFile }: { audience:"freelance"|"mandataire"; folders:SharedFolder[]; onCreateFolder:MvpSharedProps["onCreateFolder"]; onAddFile:MvpSharedProps["onAddSharedFile"] }) {
   const [folder,setFolder]=useState<SharedFolder|null>(null); const [folderModal,setFolderModal]=useState(false); const [fileModal,setFileModal]=useState(false); const [name,setName]=useState(""); const [description,setDescription]=useState(""); const [file,setFile]=useState<File|null>(null);
   const liveFolder=folder?folders.find(f=>f.id===folder.id)||null:null;
-  return <section className="mvp-workspace"><div className="mvp-board-head"><div><span>PARTAGE {audience.toUpperCase()}</span><h3>{liveFolder?.name||"Dossiers partagés"}</h3><p>Les éléments ajoutés sont visibles immédiatement dans l’espace {audience}.</p></div>{liveFolder&&<button onClick={()=>setFolder(null)}>← Tous les dossiers</button>}</div>
-  {!liveFolder?<div className="mvp-card-grid share-folder-grid">{folders.map(f=><button key={f.id} onClick={()=>setFolder(f)}><span>DOSSIER</span><h3>{f.name}</h3><em>{f.documents.length} document{f.documents.length!==1?"s":""}</em></button>)}<button className="mvp-add-card" onClick={()=>{setName("");setFolderModal(true)}}><b>＋</b><span>Créer un dossier</span></button></div>:<div className="document-template-grid mvp-document-grid">{liveFolder.documents.map(d=><article key={d.id}><div className="template-file-icon"><b>{d.fileName.split(".").pop()?.toUpperCase()}</b><i>▤</i></div><span>DOCUMENT PARTAGÉ</span><h4>{d.name}</h4><p>{d.description}</p><small>{d.fileName}</small><footer><a href={d.url} target="_blank" rel="noreferrer">Consulter</a></footer></article>)}<button className="mvp-add-card document-add" onClick={()=>{setName("");setDescription("");setFile(null);setFileModal(true)}}><b>＋</b><span>Ajouter un document</span></button></div>}
-  {folderModal&&<div className="modal-backdrop" onMouseDown={()=>setFolderModal(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>NOUVEAU DOSSIER</span><h2>Créer un onglet</h2></div><button onClick={()=>setFolderModal(false)}>×</button></div><label>Nom du dossier / onglet<input autoFocus value={name} onChange={e=>setName(e.target.value)}/></label><div className="modal-actions"><button onClick={()=>setFolderModal(false)}>Annuler</button><button className="primary" disabled={!name.trim()} onClick={()=>{onCreateFolder(audience,name.trim());setFolderModal(false)}}>Créer</button></div></section></div>}
-  {fileModal&&liveFolder&&<div className="modal-backdrop" onMouseDown={()=>setFileModal(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>{liveFolder.name}</span><h2>Ajouter un document</h2></div><button onClick={()=>setFileModal(false)}>×</button></div><label>Nom du document<input autoFocus value={name} onChange={e=>setName(e.target.value)}/></label><label>Upload du document<input type="file" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label><label>Description / utilité<textarea value={description} onChange={e=>setDescription(e.target.value)}/></label><div className="modal-actions"><button onClick={()=>setFileModal(false)}>Annuler</button><button className="primary" disabled={!name.trim()||!description.trim()||!file} onClick={()=>{if(!file)return;onAddFile(audience,liveFolder.id,{id:`file-${Date.now()}`,name:name.trim(),description:description.trim(),fileName:file.name,url:"",sourceFile:file});setFileModal(false)}}>Ajouter</button></div></section></div>}
+  return <section className="mvp-workspace"><div className="mvp-board-head"><div><span>PARTAGE {audience.toUpperCase()}</span><h3>{liveFolder?.name||"Dossiers partagés"}</h3><p>Les éléments ajoutés sont visibles immédiatement dans l’espace {audience}.</p></div>{liveFolder&&<button data-gui-copy="copy0147" onClick={()=>setFolder(null)}><GuiCopy id="copy0147.0" /></button>}</div>
+  {!liveFolder?<div className="mvp-card-grid share-folder-grid">{folders.map(f=><button key={f.id} onClick={()=>setFolder(f)}><span data-gui-copy="copy0148"><GuiCopy id="copy0148.0" /></span><h3>{f.name}</h3><em>{f.documents.length} document{f.documents.length!==1?"s":""}</em></button>)}<button className="mvp-add-card" onClick={()=>{setName("");setFolderModal(true)}}><b data-gui-copy="copy0149"><GuiCopy id="copy0149.0" /></b><span data-gui-copy="copy0150"><GuiCopy id="copy0150.0" /></span></button></div>:<div className="document-template-grid mvp-document-grid">{liveFolder.documents.map(d=><article key={d.id}><div className="template-file-icon"><b>{d.fileName.split(".").pop()?.toUpperCase()}</b><i data-gui-copy="copy0151"><GuiCopy id="copy0151.0" /></i></div><span data-gui-copy="copy0152"><GuiCopy id="copy0152.0" /></span><h4>{d.name}</h4><p>{d.description}</p><small>{d.fileName}</small><footer><a data-gui-copy="copy0153" href={d.url} target="_blank" rel="noreferrer"><GuiCopy id="copy0153.0" /></a></footer></article>)}<button className="mvp-add-card document-add" onClick={()=>{setName("");setDescription("");setFile(null);setFileModal(true)}}><b data-gui-copy="copy0154"><GuiCopy id="copy0154.0" /></b><span data-gui-copy="copy0155"><GuiCopy id="copy0155.0" /></span></button></div>}
+  {folderModal&&<div className="modal-backdrop" onMouseDown={()=>setFolderModal(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0156"><GuiCopy id="copy0156.0" /></span><h2 data-gui-copy="copy0157"><GuiCopy id="copy0157.0" /></h2></div><button data-gui-copy="copy0158" onClick={()=>setFolderModal(false)}><GuiCopy id="copy0158.0" /></button></div><label data-gui-copy="copy1246"><GuiCopy id="copy1246.0" /><input autoFocus value={name} onChange={e=>setName(e.target.value)}/></label><div className="modal-actions"><button data-gui-copy="copy0159" onClick={()=>setFolderModal(false)}><GuiCopy id="copy0159.0" /></button><button data-gui-copy="copy0160" className="primary" disabled={!name.trim()} onClick={()=>{onCreateFolder(audience,name.trim());setFolderModal(false)}}><GuiCopy id="copy0160.0" /></button></div></section></div>}
+  {fileModal&&liveFolder&&<div className="modal-backdrop" onMouseDown={()=>setFileModal(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>{liveFolder.name}</span><h2 data-gui-copy="copy0161"><GuiCopy id="copy0161.0" /></h2></div><button data-gui-copy="copy0162" onClick={()=>setFileModal(false)}><GuiCopy id="copy0162.0" /></button></div><label data-gui-copy="copy1247"><GuiCopy id="copy1247.0" /><input autoFocus value={name} onChange={e=>setName(e.target.value)}/></label><label data-gui-copy="copy1248"><GuiCopy id="copy1248.0" /><input type="file" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label><label data-gui-copy="copy1249"><GuiCopy id="copy1249.0" /><textarea value={description} onChange={e=>setDescription(e.target.value)}/></label><div className="modal-actions"><button data-gui-copy="copy0163" onClick={()=>setFileModal(false)}><GuiCopy id="copy0163.0" /></button><button data-gui-copy="copy0164" className="primary" disabled={!name.trim()||!description.trim()||!file} onClick={()=>{if(!file)return;onAddFile(audience,liveFolder.id,{id:`file-${Date.now()}`,name:name.trim(),description:description.trim(),fileName:file.name,url:"",sourceFile:file});setFileModal(false)}}><GuiCopy id="copy0164.0" /></button></div></section></div>}
   </section>;
 }
 
-function SharedDocumentsFlow({ folders }: { folders: SharedFolder[] }) { const [folder,setFolder]=useState<SharedFolder|null>(null); const live=folder?folders.find(f=>f.id===folder.id)||null:null; const readOnly=live?.name.toLowerCase().includes("normes"); return <section className="mvp-workspace"><div className="mvp-board-head"><div><span>BIBLIOTHÈQUE PARTAGÉE</span><h3>{live?.name||"Documents"}</h3><p>Documents mis à disposition par l’Admin Métier.</p></div>{live&&<button onClick={()=>setFolder(null)}>← Tous les dossiers</button>}</div>{!live?<div className="mvp-card-grid share-folder-grid">{folders.map(f=><button key={f.id} onClick={()=>setFolder(f)}><span>DOSSIER</span><h3>{f.name}</h3><em>{f.documents.length} document{f.documents.length!==1?"s":""}</em></button>)}</div>:<div className="document-template-grid mvp-document-grid">{live.documents.length?live.documents.map(d=><article key={d.id}><div className="template-file-icon"><b>{d.fileName.split(".").pop()?.toUpperCase()}</b><i>▤</i></div><span>{readOnly?"LECTURE SEULE":"DOCUMENT PARTAGÉ"}</span><h4>{d.name}</h4><p>{d.description}</p><small>{d.fileName}</small><footer><a href={d.url} {...(readOnly?{target:"_blank",rel:"noreferrer"}:{download:d.fileName})}>{readOnly?"Consulter":"↓ Télécharger"}</a></footer></article>):<p className="mvp-empty">Aucun document dans ce dossier.</p>}</div>}</section> }
+function SharedDocumentsFlow({ folders }: { folders: SharedFolder[] }) { const [folder,setFolder]=useState<SharedFolder|null>(null); const live=folder?folders.find(f=>f.id===folder.id)||null:null; const readOnly=live?.name.toLowerCase().includes("normes"); return <section className="mvp-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0165"><GuiCopy id="copy0165.0" /></span><h3>{live?.name||"Documents"}</h3><p data-gui-copy="copy0166"><GuiCopy id="copy0166.0" /></p></div>{live&&<button data-gui-copy="copy0167" onClick={()=>setFolder(null)}><GuiCopy id="copy0167.0" /></button>}</div>{!live?<div className="mvp-card-grid share-folder-grid">{folders.map(f=><button key={f.id} onClick={()=>setFolder(f)}><span data-gui-copy="copy0168"><GuiCopy id="copy0168.0" /></span><h3>{f.name}</h3><em>{f.documents.length} document{f.documents.length!==1?"s":""}</em></button>)}</div>:<div className="document-template-grid mvp-document-grid">{live.documents.length?live.documents.map(d=><article key={d.id}><div className="template-file-icon"><b>{d.fileName.split(".").pop()?.toUpperCase()}</b><i data-gui-copy="copy0169"><GuiCopy id="copy0169.0" /></i></div><span data-gui-copy="copy0170">{readOnly?<GuiCopy id="copy0170.0" />:<GuiCopy id="copy0170.1" />}</span><h4>{d.name}</h4><p>{d.description}</p><small>{d.fileName}</small><footer><a data-gui-copy="copy0171" href={d.url} {...(readOnly?{target:"_blank",rel:"noreferrer"}:{download:d.fileName})}>{readOnly?<GuiCopy id="copy0171.0" />:<GuiCopy id="copy0171.1" />}</a></footer></article>):<p data-gui-copy="copy0172" className="mvp-empty"><GuiCopy id="copy0172.0" /></p>}</div>}</section> }
 
-function LegalLinks(){const[opened,setOpened]=useState<{title:string;content:string;status:string}|null>(null);const open=async(kind:string)=>{const response=await fetch("/api/v1/legal");if(!response.ok)return;const data=await response.json();const document=data.documents?.find((item:{kind:string})=>item.kind===kind);if(document)setOpened(document)};return <><div className="legal-links"><button onClick={()=>void open("legal_notice")}>Mentions légales</button><button onClick={()=>void open("privacy")}>Confidentialité</button><button onClick={()=>void open("terms_of_use")}>CGU</button><button onClick={()=>void open("support")}>Support</button></div>{opened&&<div className="modal-backdrop" onMouseDown={()=>setOpened(null)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>{opened.status==="draft_legal_review"?"PROJET À VALIDER JURIDIQUEMENT":"DOCUMENT EN VIGUEUR"}</span><h2>{opened.title}</h2></div><button onClick={()=>setOpened(null)}>×</button></div><p>{opened.content}</p><div className="modal-actions"><button className="primary" onClick={()=>setOpened(null)}>Fermer</button></div></section></div>}</>}
+function LegalLinks(){const[opened,setOpened]=useState<{title:string;content:string;status:string}|null>(null);const open=async(kind:string)=>{const response=await fetch("/api/v1/legal");if(!response.ok)return;const data=await response.json();const document=data.documents?.find((item:{kind:string})=>item.kind===kind);if(document)setOpened(document)};return <><div className="legal-links"><button data-gui-copy="copy0173" onClick={()=>void open("legal_notice")}><GuiCopy id="copy0173.0" /></button><button data-gui-copy="copy0174" onClick={()=>void open("privacy")}><GuiCopy id="copy0174.0" /></button><button data-gui-copy="copy0175" onClick={()=>void open("terms_of_use")}><GuiCopy id="copy0175.0" /></button><button data-gui-copy="copy0176" onClick={()=>void open("support")}><GuiCopy id="copy0176.0" /></button></div>{opened&&<div className="modal-backdrop" onMouseDown={()=>setOpened(null)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0177">{opened.status==="draft_legal_review"?<GuiCopy id="copy0177.0" />:<GuiCopy id="copy0177.1" />}</span><h2>{opened.title}</h2></div><button data-gui-copy="copy0178" onClick={()=>setOpened(null)}><GuiCopy id="copy0178.0" /></button></div><p>{opened.content}</p><div className="modal-actions"><button data-gui-copy="copy0179" className="primary" onClick={()=>setOpened(null)}><GuiCopy id="copy0179.0" /></button></div></section></div>}</>}
 
 function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, onRefresh }: { status:"loading"|"anonymous"|"no-access"|"error"; identity?:{name:string;email:string}; trades:PlatformTrade[]; pendingInfo?:{kind:"admin"|"membership";label:string}; error?:string; onRefresh:(summary?:any)=>Promise<void> }) {
   const [mode,setMode]=useState<"login"|"register"|"admin-register"|"forgot"|"reset">("login");const [emailValue,setEmailValue]=useState("");const [password,setPassword]=useState("");const [newPassword,setNewPassword]=useState("");const [displayName,setDisplayName]=useState("");const [invitationCode,setInvitationCode]=useState("");const [resetCode,setResetCode]=useState("");const [inviteRefreshToken,setInviteRefreshToken]=useState("");const [isInviteActivation,setIsInviteActivation]=useState(false);
@@ -1726,21 +1689,21 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
     await onRefresh(result.session);setSending(false);
   };
   const submit=async()=>{setSending(true);setFeedback("");if(await submitMembership()){setFeedback("Votre demande a été transmise à l’Admin Métier.");setFile(null);onRefresh()}setSending(false)};
-  if(status==="loading")return <main className="login-screen"><section className="login-card"><EurekaLogo/><span>EURÊKA GROUP · V1 PRIVÉE</span><h1>Chargement sécurisé…</h1><p>Vérification de votre session et de vos autorisations.</p></section></main>;
-  if(status==="anonymous")return <main className="login-screen"><section className="login-card"><EurekaLogo/><span>EURÊKA GROUP · COMPTES EURÊKA</span><h1>{mode==="login"?"Connexion":mode==="register"?"Créer un compte":mode==="admin-register"?"Activer une invitation":mode==="forgot"?"Mot de passe oublié":isInviteActivation?"Activer votre compte":"Réinitialiser le mot de passe"}</h1>
-    {(mode==="register"||mode==="admin-register")&&<label>Nom complet<input value={displayName} onChange={e=>setDisplayName(e.target.value)} autoComplete="name"/></label>}
+  if(status==="loading")return <main className="login-screen"><section className="login-card"><EurekaLogo/><span data-gui-copy="copy0180"><GuiCopy id="copy0180.0" /></span><h1 data-gui-copy="copy0181"><GuiCopy id="copy0181.0" /></h1><p data-gui-copy="copy0182"><GuiCopy id="copy0182.0" /></p></section></main>;
+  if(status==="anonymous")return <main className="login-screen"><section className="login-card"><EurekaLogo/><span data-gui-copy="copy0183"><GuiCopy id="copy0183.0" /></span><h1 data-gui-copy="copy0184">{mode==="login"?<GuiCopy id="copy0184.0" />:mode==="register"?<GuiCopy id="copy0184.1" />:mode==="admin-register"?<GuiCopy id="copy0184.2" />:mode==="forgot"?<GuiCopy id="copy0184.3" />:isInviteActivation?<GuiCopy id="copy0184.4" />:<GuiCopy id="copy0184.5" />}</h1>
+    {(mode==="register"||mode==="admin-register")&&<label data-gui-copy="copy1250"><GuiCopy id="copy1250.0" /><input value={displayName} onChange={e=>setDisplayName(e.target.value)} autoComplete="name"/></label>}
     {mode!=="reset"&&<label>{mode==="login"||mode==="forgot"?"Identifiant Eurêka ou adresse e-mail":"Adresse e-mail personnelle"}<input type={mode==="register"||mode==="admin-register"?"email":"text"} value={emailValue} onChange={e=>setEmailValue(e.target.value)} autoComplete="email"/></label>}
-    {(mode==="login"||mode==="register"||mode==="admin-register")&&<label>Mot de passe<input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode==="login"?"current-password":"new-password"}/><small>10 caractères minimum, dont un chiffre.</small></label>}
-    {mode==="register"&&<><label>Type de compte<select value={requestedRole} onChange={e=>setRequestedRole(e.target.value as "freelance"|"mandataire")}><option value="freelance">Freelance</option><option value="mandataire">Mandataire</option></select></label><label>Métier<select value={tradeId} onChange={e=>setTradeId(e.target.value)}>{publicTrades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><label>Message<textarea value={message} onChange={e=>setMessage(e.target.value)} placeholder="Présentez brièvement votre demande."/></label><label>Document d’adhésion rempli<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label></>}
-    {mode==="admin-register"&&<label>Code d’invitation administrateur<input type="password" value={invitationCode} onChange={e=>setInvitationCode(e.target.value)} autoComplete="off"/><small>Le rôle et le métier sont déterminés par l’invitation créée par l’Admin global.</small></label>}
-    {mode==="reset"&&<label>Nouveau mot de passe<input type="password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} autoComplete="new-password"/><small>{isInviteActivation?"Choisissez un mot de passe pour votre compte. ":""}10 caractères minimum, dont un chiffre.</small></label>}
+    {(mode==="login"||mode==="register"||mode==="admin-register")&&<label data-gui-copy="copy1251"><GuiCopy id="copy1251.0" /><input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode==="login"?"current-password":"new-password"}/><small data-gui-copy="copy0185"><GuiCopy id="copy0185.0" /></small></label>}
+    {mode==="register"&&<><label data-gui-copy="copy1252"><GuiCopy id="copy1252.0" /><select value={requestedRole} onChange={e=>setRequestedRole(e.target.value as "freelance"|"mandataire")}><option value="freelance">Freelance</option><option value="mandataire">Mandataire</option></select></label><label data-gui-copy="copy1253"><GuiCopy id="copy1253.0" /><select value={tradeId} onChange={e=>setTradeId(e.target.value)}>{publicTrades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><label data-gui-copy="copy1254"><GuiCopy id="copy1254.0" /><textarea value={message} onChange={e=>setMessage(e.target.value)} placeholder="Présentez brièvement votre demande."/></label><label data-gui-copy="copy1255"><GuiCopy id="copy1255.0" /><input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label></>}
+    {mode==="admin-register"&&<label data-gui-copy="copy1256"><GuiCopy id="copy1256.0" /><input type="password" value={invitationCode} onChange={e=>setInvitationCode(e.target.value)} autoComplete="off"/><small data-gui-copy="copy0186"><GuiCopy id="copy0186.0" /></small></label>}
+    {mode==="reset"&&<label data-gui-copy="copy1257"><GuiCopy id="copy1257.0" /><input type="password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} autoComplete="new-password"/><small>{isInviteActivation?"Choisissez un mot de passe pour votre compte. ":""}10 caractères minimum, dont un chiffre.</small></label>}
     {feedback&&<p className="auth-feedback">{feedback}</p>}
-    {sending&&<p className="auth-feedback" role="status" aria-live="polite">{mode==="login"?"Connexion en cours. Chargement de vos accès…":mode==="register"?"Création du compte et transmission de la demande en cours…":"Traitement en cours…"}</p>}
-    <button className="primary login-submit" disabled={sending||(mode!=="reset"&&!emailValue)||(mode==="login"&&!password)||(mode==="register"&&(!displayName||!password||!tradeId||!file))||(mode==="admin-register"&&(!displayName||!password||!invitationCode))||(mode==="reset"&&(!resetCode||newPassword.length<10||!/\d/.test(newPassword)))} onClick={authSubmit}>{sending?(mode==="login"?"Connexion en cours…":"Traitement…"):mode==="login"?"Se connecter":mode==="register"?"Créer mon compte et transmettre ma demande":mode==="admin-register"?"Activer mon compte invité":mode==="forgot"?"Envoyer un lien de réinitialisation":isInviteActivation?"Définir mon mot de passe":"Modifier le mot de passe"}</button>
-    <div className="auth-links">{mode!=="login"&&<button onClick={()=>{setMode("login");setFeedback("")}}>J’ai déjà un compte</button>}{mode==="login"&&<><button onClick={()=>{setMode("register");setFeedback("")}}>Créer un compte</button><button onClick={()=>{setMode("admin-register");setFeedback("")}}>Activer une invitation administrateur</button><button onClick={()=>{setMode("forgot");setFeedback("")}}>Mot de passe oublié</button></>}</div><LegalLinks/></section></main>;
-  if(status==="error")return <main className="login-screen"><section className="login-card"><EurekaLogo/><span>EURÊKA GROUP · ACCÈS SÉCURISÉ</span><h1>Connexion indisponible</h1><p>{error||"Impossible de charger la plateforme."}</p><button className="primary login-submit" onClick={onRefresh}>Réessayer</button></section></main>;
-  if(pendingInfo)return <main className="login-screen"><section className="login-card"><EurekaLogo/><span>EURÊKA GROUP · VALIDATION</span><h1>Bonjour {identity?.name}</h1><p>{pendingInfo.kind==="admin"?"Votre compte administrateur est en attente de validation par un Admin global.":"Votre demande d’adhésion est en attente de validation par l’Admin métier concerné."}</p><small>{pendingInfo.label}</small><button className="login-membership" onClick={async()=>{await fetch("/api/v1/auth/logout",{method:"POST"});location.reload()}}>Se déconnecter</button></section></main>;
-  return <main className="login-screen"><section className="login-card"><EurekaLogo/><span>EURÊKA GROUP · ADHÉSION</span><h1>Bonjour {identity?.name}</h1><p>Votre compte Eurêka est actif, mais il n’est encore membre d’aucun métier. Transmettez une demande d’adhésion.</p><label>Métier<select value={tradeId} onChange={e=>setTradeId(e.target.value)}>{trades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><label>Type de compte<select value={requestedRole} onChange={e=>setRequestedRole(e.target.value as "freelance"|"mandataire")}><option value="freelance">Freelance</option><option value="mandataire">Mandataire</option></select></label><label>Message<textarea value={message} onChange={e=>setMessage(e.target.value)} placeholder="Présentez brièvement votre demande."/></label><label>Document d’adhésion rempli<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label>{feedback&&<p>{feedback}</p>}<button className="primary login-submit" disabled={sending||!tradeId||!file} onClick={submit}>{sending?"Transmission…":"Transmettre la demande"}</button><button className="login-membership" onClick={async()=>{await fetch("/api/v1/auth/logout",{method:"POST"});location.reload()}}>Se déconnecter</button></section></main>;
+    {sending&&<p data-gui-copy="copy0187" className="auth-feedback" role="status" aria-live="polite">{mode==="login"?<GuiCopy id="copy0187.0" />:mode==="register"?<GuiCopy id="copy0187.1" />:<GuiCopy id="copy0187.2" />}</p>}
+    <button data-gui-copy="copy0188" className="primary login-submit" disabled={sending||(mode!=="reset"&&!emailValue)||(mode==="login"&&!password)||(mode==="register"&&(!displayName||!password||!tradeId||!file))||(mode==="admin-register"&&(!displayName||!password||!invitationCode))||(mode==="reset"&&(!resetCode||newPassword.length<10||!/\d/.test(newPassword)))} onClick={authSubmit}>{sending?(mode==="login"?<GuiCopy id="copy0188.0" />:<GuiCopy id="copy0188.1" />):mode==="login"?<GuiCopy id="copy0188.2" />:mode==="register"?<GuiCopy id="copy0188.3" />:mode==="admin-register"?<GuiCopy id="copy0188.4" />:mode==="forgot"?<GuiCopy id="copy0188.5" />:isInviteActivation?<GuiCopy id="copy0188.6" />:<GuiCopy id="copy0188.7" />}</button>
+    <div className="auth-links">{mode!=="login"&&<button data-gui-copy="copy0189" onClick={()=>{setMode("login");setFeedback("")}}><GuiCopy id="copy0189.0" /></button>}{mode==="login"&&<><button data-gui-copy="copy0190" onClick={()=>{setMode("register");setFeedback("")}}><GuiCopy id="copy0190.0" /></button><button data-gui-copy="copy0191" onClick={()=>{setMode("admin-register");setFeedback("")}}><GuiCopy id="copy0191.0" /></button><button data-gui-copy="copy0192" onClick={()=>{setMode("forgot");setFeedback("")}}><GuiCopy id="copy0192.0" /></button></>}</div><LegalLinks/></section></main>;
+  if(status==="error")return <main className="login-screen"><section className="login-card"><EurekaLogo/><span data-gui-copy="copy0193"><GuiCopy id="copy0193.0" /></span><h1 data-gui-copy="copy0194"><GuiCopy id="copy0194.0" /></h1><p>{error||"Impossible de charger la plateforme."}</p><button data-gui-copy="copy0195" className="primary login-submit" onClick={onRefresh}><GuiCopy id="copy0195.0" /></button></section></main>;
+  if(pendingInfo)return <main className="login-screen"><section className="login-card"><EurekaLogo/><span data-gui-copy="copy0196"><GuiCopy id="copy0196.0" /></span><h1>Bonjour {identity?.name}</h1><p data-gui-copy="copy0197">{pendingInfo.kind==="admin"?<GuiCopy id="copy0197.0" />:<GuiCopy id="copy0197.1" />}</p><small>{pendingInfo.label}</small><button data-gui-copy="copy0198" className="login-membership" onClick={async()=>{await fetch("/api/v1/auth/logout",{method:"POST"});location.reload()}}><GuiCopy id="copy0198.0" /></button></section></main>;
+  return <main className="login-screen"><section className="login-card"><EurekaLogo/><span data-gui-copy="copy0199"><GuiCopy id="copy0199.0" /></span><h1>Bonjour {identity?.name}</h1><p data-gui-copy="copy0200"><GuiCopy id="copy0200.0" /></p><label data-gui-copy="copy1258"><GuiCopy id="copy1258.0" /><select value={tradeId} onChange={e=>setTradeId(e.target.value)}>{trades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><label data-gui-copy="copy1259"><GuiCopy id="copy1259.0" /><select value={requestedRole} onChange={e=>setRequestedRole(e.target.value as "freelance"|"mandataire")}><option value="freelance">Freelance</option><option value="mandataire">Mandataire</option></select></label><label data-gui-copy="copy1260"><GuiCopy id="copy1260.0" /><textarea value={message} onChange={e=>setMessage(e.target.value)} placeholder="Présentez brièvement votre demande."/></label><label data-gui-copy="copy1261"><GuiCopy id="copy1261.0" /><input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label>{feedback&&<p>{feedback}</p>}<button data-gui-copy="copy0201" className="primary login-submit" disabled={sending||!tradeId||!file} onClick={submit}>{sending?<GuiCopy id="copy0201.0" />:<GuiCopy id="copy0201.1" />}</button><button data-gui-copy="copy0202" className="login-membership" onClick={async()=>{await fetch("/api/v1/auth/logout",{method:"POST"});location.reload()}}><GuiCopy id="copy0202.0" /></button></section></main>;
 }
 
 function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProject}:{shared:MvpSharedProps;requestedProjectId?:string|null;onConsumeRequestedProject?:()=>void}) {
@@ -1773,10 +1736,10 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
     }finally{setCreatingExample(false)}
   };
   return <section className="mvp-workspace global-projects-board">
-    <div className="mvp-board-head"><div><span>PROJETS EURÊKA GROUP</span><h3>Nouveau projet</h3><p>Créez ou gérez les projets auxquels vous participez.</p></div>{isGlobalAdmin&&<button type="button" onClick={()=>setCreateOpen(true)}>＋ Nouveau projet</button>}</div>
-    {!shared.globalProjects.length?<p className="mvp-empty">{isGlobalAdmin?"Aucun projet global. Créez un projet pour inviter des participants.":"Aucun projet ne vous a encore été proposé."}</p>:<div className="global-project-list">{shared.globalProjects.map(project=><button type="button" className={`global-project-card${project.isExample?" example":""}`} key={project.id} onClick={()=>{setSelectedProjectId(project.id);setProjectTab("Vue d’ensemble")}}><span className={`global-project-status ${project.status}`}>{project.isExample?"PROJET EXEMPLE · DONNÉES ISOLÉES":project.status==="active"?"Projet confirmé":project.status==="archived"?"Archivé":"En attente des participants"}</span><strong>{project.title}</strong><span>{project.summary}</span><small>{project.participants.filter(person=>person.status==="accepted").length} / {project.participants.length} participants confirmés · Créé par {project.creatorName}</small><b>Ouvrir le projet　›</b></button>)}</div>}
-    {!shared.globalProjects.some(project=>project.isExample)&&<button type="button" className="global-project-example-launch" disabled={creatingExample} onClick={()=>void openExample()}><span>EURÊKA · ESPACE DE TEST ISOLÉ</span><strong>{creatingExample?"Création du projet exemple…":"Ouvrir le projet exemple"}</strong><small>Explorez les fonctionnalités sans modifier vos projets réels.</small></button>}
-    {createOpen&&<div className="modal-backdrop" onMouseDown={()=>!saving&&setCreateOpen(false)}><section className="modal global-project-create-modal" onMouseDown={event=>event.stopPropagation()}><div className="modal-head"><div><span>ADMIN EURÊKA · NOUVEAU PROJET</span><h2>Créer un projet</h2></div><button type="button" aria-label="Fermer" onClick={()=>setCreateOpen(false)}>×</button></div><label>N° de projet *<input required autoFocus maxLength={80} value={projectNumber} onChange={event=>setProjectNumber(event.target.value)} placeholder="Ex. EUR-2026-001"/></label><label>Nom du projet *<input required maxLength={160} value={title} onChange={event=>setTitle(event.target.value)} placeholder="Ex. Refonte de la plateforme"/></label><label>Résumé du projet *<textarea required maxLength={3000} rows={4} value={summary} onChange={event=>setSummary(event.target.value)} placeholder="Présentez brièvement l’objectif et le périmètre du projet."/></label><fieldset className="global-project-people"><legend>Participants à inviter</legend>{selectableUsers.length?selectableUsers.map(user=><label key={user.id}><input type="checkbox" checked={participantIds.includes(user.id)} onChange={event=>setParticipantIds(current=>event.target.checked?[...current,user.id]:current.filter(id=>id!==user.id))}/><span><b>{user.name}</b><small>{user.role} · {user.tradeName}</small></span></label>):<p>Aucun autre compte actif disponible.</p>}</fieldset><p className="global-project-hint">Les personnes invitées recevront une notification. Le projet sera confirmé lorsque chacun aura accepté.</p><div className="modal-actions"><button type="button" disabled={saving} onClick={()=>setCreateOpen(false)}>Annuler</button><button type="button" className="primary" disabled={saving||!projectNumber.trim()||!title.trim()||!summary.trim()||!participantIds.length} onClick={()=>void createProject()}>{saving?"Création…":"Créer et inviter"}</button></div></section></div>}
+    <div className="mvp-board-head"><div><span data-gui-copy="copy0203"><GuiCopy id="copy0203.0" /></span><h3 data-gui-copy="copy0204"><GuiCopy id="copy0204.0" /></h3><p data-gui-copy="copy0205"><GuiCopy id="copy0205.0" /></p></div>{isGlobalAdmin&&<button data-gui-copy="copy0206" type="button" onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0206.0" /></button>}</div>
+    {!shared.globalProjects.length?<p data-gui-copy="copy0207" className="mvp-empty">{isGlobalAdmin?<GuiCopy id="copy0207.0" />:<GuiCopy id="copy0207.1" />}</p>:<div className="global-project-list">{shared.globalProjects.map(project=><button type="button" className={`global-project-card${project.isExample?" example":""}`} key={project.id} onClick={()=>{setSelectedProjectId(project.id);setProjectTab("Vue d’ensemble")}}><span data-gui-copy="copy0208" className={`global-project-status ${project.status}`}>{project.isExample?<GuiCopy id="copy0208.0" />:project.status==="active"?<GuiCopy id="copy0208.1" />:project.status==="archived"?<GuiCopy id="copy0208.2" />:<GuiCopy id="copy0208.3" />}</span><strong>{project.title}</strong><span>{project.summary}</span><small>{project.participants.filter(person=>person.status==="accepted").length} / {project.participants.length} participants confirmés · Créé par {project.creatorName}</small><b data-gui-copy="copy0209"><GuiCopy id="copy0209.0" /></b></button>)}</div>}
+    {!shared.globalProjects.some(project=>project.isExample)&&<button type="button" className="global-project-example-launch" disabled={creatingExample} onClick={()=>void openExample()}><span data-gui-copy="copy0210"><GuiCopy id="copy0210.0" /></span><strong data-gui-copy="copy0211">{creatingExample?<GuiCopy id="copy0211.0" />:<GuiCopy id="copy0211.1" />}</strong><small data-gui-copy="copy0212"><GuiCopy id="copy0212.0" /></small></button>}
+    {createOpen&&<div className="modal-backdrop" onMouseDown={()=>!saving&&setCreateOpen(false)}><section className="modal global-project-create-modal" onMouseDown={event=>event.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0213"><GuiCopy id="copy0213.0" /></span><h2 data-gui-copy="copy0214"><GuiCopy id="copy0214.0" /></h2></div><button data-gui-copy="copy0215" type="button" aria-label="Fermer" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0215.0" /></button></div><label data-gui-copy="copy1262"><GuiCopy id="copy1262.0" /><input required autoFocus maxLength={80} value={projectNumber} onChange={event=>setProjectNumber(event.target.value)} placeholder="Ex. EUR-2026-001"/></label><label data-gui-copy="copy1263"><GuiCopy id="copy1263.0" /><input required maxLength={160} value={title} onChange={event=>setTitle(event.target.value)} placeholder="Ex. Refonte de la plateforme"/></label><label data-gui-copy="copy1264"><GuiCopy id="copy1264.0" /><textarea required maxLength={3000} rows={4} value={summary} onChange={event=>setSummary(event.target.value)} placeholder="Présentez brièvement l’objectif et le périmètre du projet."/></label><fieldset className="global-project-people"><legend data-gui-copy="copy0216"><GuiCopy id="copy0216.0" /></legend>{selectableUsers.length?selectableUsers.map(user=><label key={user.id}><input type="checkbox" checked={participantIds.includes(user.id)} onChange={event=>setParticipantIds(current=>event.target.checked?[...current,user.id]:current.filter(id=>id!==user.id))}/><span><b>{user.name}</b><small>{user.role} · {user.tradeName}</small></span></label>):<p data-gui-copy="copy0217"><GuiCopy id="copy0217.0" /></p>}</fieldset><p data-gui-copy="copy0218" className="global-project-hint"><GuiCopy id="copy0218.0" /></p><div className="modal-actions"><button data-gui-copy="copy0219" type="button" disabled={saving} onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0219.0" /></button><button data-gui-copy="copy0220" type="button" className="primary" disabled={saving||!projectNumber.trim()||!title.trim()||!summary.trim()||!participantIds.length} onClick={()=>void createProject()}>{saving?<GuiCopy id="copy0220.0" />:<GuiCopy id="copy0220.1" />}</button></div></section></div>}
     {detailProject&&<GlobalProjectDetailModal
       key={detailProject.id}
       project={detailProject}
@@ -1828,10 +1791,10 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
 function GlobalItemMenu({label,canMove,canDelete,onMove,onDelete,deleteConfirmation}:{label:string;canMove:boolean;canDelete:boolean;onMove:()=>void;onDelete:()=>void;deleteConfirmation?:string}){
   if(!canMove&&!canDelete)return null;
   return <details className="global-item-actions" onClick={event=>event.stopPropagation()}>
-    <summary aria-label={`Actions pour ${label}`} title="Actions">⋮</summary>
+    <summary data-gui-copy="copy0221" aria-label={`Actions pour ${label}`} title="Actions"><GuiCopy id="copy0221.0" /></summary>
     <div role="menu">
-      {canMove&&<button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");onMove()}}>Déplacer vers</button>}
-      {canDelete&&<button type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");if(window.confirm(deleteConfirmation||`Supprimer « ${label} » ?`))onDelete()}}>Supprimer</button>}
+      {canMove&&<button data-gui-copy="copy0222" type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");onMove()}}><GuiCopy id="copy0222.0" /></button>}
+      {canDelete&&<button data-gui-copy="copy0223" type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");if(window.confirm(deleteConfirmation||`Supprimer « ${label} » ?`))onDelete()}}><GuiCopy id="copy0223.0" /></button>}
     </div>
   </details>;
 }
@@ -1864,24 +1827,24 @@ function GlobalMoveBrowser({request,projects,currentUserId,isGlobalAdmin,onMove,
   };
   return <div className="global-project-submodal-backdrop" onMouseDown={onClose}>
     <section className="global-project-submodal global-move-explorer" role="dialog" aria-modal="true" aria-labelledby="global-move-title" onMouseDown={event=>event.stopPropagation()}>
-      <header><div><span>ORGANISATION DES PROJETS</span><h3 id="global-move-title">Déplacer « {request.label} »</h3></div><button type="button" aria-label="Fermer" onClick={onClose}>×</button></header>
+      <header><div><span data-gui-copy="copy0224"><GuiCopy id="copy0224.0" /></span><h3 id="global-move-title">Déplacer « {request.label} »</h3></div><button data-gui-copy="copy0225" type="button" aria-label="Fermer" onClick={onClose}><GuiCopy id="copy0225.0" /></button></header>
       <nav className="global-move-breadcrumb" aria-label="Destination">
-        <button type="button" onClick={()=>{setProjectId(null);setFolderId(null);setContextTarget(null)}}>Tous les projets</button>
-        {project&&<><span>›</span><button type="button" onClick={()=>{setFolderId(null);setContextTarget({projectId:project.id})}}>{project.title}</button></>}
-        {project&&folderTrail.map(folder=><Fragment key={folder.id}><span>›</span><button type="button" onClick={()=>{setFolderId(folder.id);setContextTarget({projectId:project.id,folderId:folder.id})}}>{folder.name}</button></Fragment>)}
+        <button data-gui-copy="copy0226" type="button" onClick={()=>{setProjectId(null);setFolderId(null);setContextTarget(null)}}><GuiCopy id="copy0226.0" /></button>
+        {project&&<><span data-gui-copy="copy0227"><GuiCopy id="copy0227.0" /></span><button type="button" onClick={()=>{setFolderId(null);setContextTarget({projectId:project.id})}}>{project.title}</button></>}
+        {project&&folderTrail.map(folder=><Fragment key={folder.id}><span data-gui-copy="copy0228"><GuiCopy id="copy0228.0" /></span><button type="button" onClick={()=>{setFolderId(folder.id);setContextTarget({projectId:project.id,folderId:folder.id})}}>{folder.name}</button></Fragment>)}
       </nav>
-      {!project?<div className="global-move-target-list">{request.kind==="note"&&request.allowPersonal&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:""})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:""})}><span>DESTINATION</span><strong>Mon bloc note</strong><small>Notes personnelles</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:""})}>Déplacer ici</button></article>}{destinations.length?destinations.map(targetProject=><article key={targetProject.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:targetProject.id})}}><button type="button" className="global-move-target-open" onClick={()=>chooseProject(targetProject)}><span>PROJET</span><strong>{targetProject.title}</strong><small>{targetProject.summary}</small></button>{(request.kind==="subject"||request.kind==="note")&&<button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:targetProject.id})}>Déplacer ici</button>}</article>):<p>Aucun projet accessible avec le droit de déplacement.</p>}</div>:
+      {!project?<div className="global-move-target-list">{request.kind==="note"&&request.allowPersonal&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:""})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:""})}><span data-gui-copy="copy0229"><GuiCopy id="copy0229.0" /></span><strong data-gui-copy="copy0230"><GuiCopy id="copy0230.0" /></strong><small data-gui-copy="copy0231"><GuiCopy id="copy0231.0" /></small></button><button data-gui-copy="copy0232" type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:""})}><GuiCopy id="copy0232.0" /></button></article>}{destinations.length?destinations.map(targetProject=><article key={targetProject.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:targetProject.id})}}><button type="button" className="global-move-target-open" onClick={()=>chooseProject(targetProject)}><span data-gui-copy="copy0233"><GuiCopy id="copy0233.0" /></span><strong>{targetProject.title}</strong><small>{targetProject.summary}</small></button>{(request.kind==="subject"||request.kind==="note")&&<button data-gui-copy="copy0234" type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:targetProject.id})}><GuiCopy id="copy0234.0" /></button>}</article>):<p data-gui-copy="copy0235"><GuiCopy id="copy0235.0" /></p>}</div>:
         <div className="global-move-target-list">
-          {(request.kind==="subject"||request.kind==="note")&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id})}><span>DESTINATION</span><strong>{request.kind==="subject"?"Racine du projet":"Bloc Note du projet"}</strong><small>{project.title}</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id})}>Déplacer ici</button></article>}
-          {request.kind==="note"&&request.allowPersonal&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:""})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:""})}><span>DESTINATION</span><strong>Mon bloc note</strong><small>Notes personnelles</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:""})}>Déplacer ici</button></article>}
-          {request.kind==="task"&&project.taskSubjects.map(subject=><article key={subject.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,subjectId:subject.id})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id,subjectId:subject.id})}><span>SUJET</span><strong>{subject.name}</strong><small>{project.tasks.filter(task=>task.subject.toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr")).length} tâche(s)</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,subjectId:subject.id})}>Déplacer ici</button></article>)}
-          {request.kind==="document"&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,folderId:folderId||undefined})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id,folderId:folderId||undefined})}><span>DESTINATION</span><strong>{folderId?folderTrail[folderTrail.length-1]?.name:"Racine du projet"}</strong><small>{project.title}</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,folderId:folderId||undefined})}>Déplacer ici</button></article>}
-          {request.kind==="document"&&currentFolders.map(folder=><article key={folder.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,folderId:folder.id})}}><button type="button" className="global-move-target-open" onClick={()=>{setFolderId(folder.id);setContextTarget({projectId:project.id,folderId:folder.id})}}><span>DOSSIER</span><strong>{folder.name}</strong><small>{folders.filter(child=>child.parentId===folder.id).length} sous-dossier(s) · {(project.documents||[]).filter(document=>document.folderId===folder.id).length} document(s)</small></button><button type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,folderId:folder.id})}>Déplacer ici</button></article>)}
+          {(request.kind==="subject"||request.kind==="note")&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id})}><span data-gui-copy="copy0236"><GuiCopy id="copy0236.0" /></span><strong data-gui-copy="copy0237">{request.kind==="subject"?<GuiCopy id="copy0237.0" />:<GuiCopy id="copy0237.1" />}</strong><small>{project.title}</small></button><button data-gui-copy="copy0238" type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id})}><GuiCopy id="copy0238.0" /></button></article>}
+          {request.kind==="note"&&request.allowPersonal&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:""})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:""})}><span data-gui-copy="copy0239"><GuiCopy id="copy0239.0" /></span><strong data-gui-copy="copy0240"><GuiCopy id="copy0240.0" /></strong><small data-gui-copy="copy0241"><GuiCopy id="copy0241.0" /></small></button><button data-gui-copy="copy0242" type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:""})}><GuiCopy id="copy0242.0" /></button></article>}
+          {request.kind==="task"&&project.taskSubjects.map(subject=><article key={subject.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,subjectId:subject.id})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id,subjectId:subject.id})}><span data-gui-copy="copy0243"><GuiCopy id="copy0243.0" /></span><strong>{subject.name}</strong><small>{project.tasks.filter(task=>task.subject.toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr")).length} tâche(s)</small></button><button data-gui-copy="copy0244" type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,subjectId:subject.id})}><GuiCopy id="copy0244.0" /></button></article>)}
+          {request.kind==="document"&&<article onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,folderId:folderId||undefined})}}><button type="button" className="global-move-target-open" onClick={()=>setTarget({projectId:project.id,folderId:folderId||undefined})}><span data-gui-copy="copy0245"><GuiCopy id="copy0245.0" /></span><strong>{folderId?folderTrail[folderTrail.length-1]?.name:"Racine du projet"}</strong><small>{project.title}</small></button><button data-gui-copy="copy0246" type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,folderId:folderId||undefined})}><GuiCopy id="copy0246.0" /></button></article>}
+          {request.kind==="document"&&currentFolders.map(folder=><article key={folder.id} onContextMenu={event=>{event.preventDefault();setTarget({projectId:project.id,folderId:folder.id})}}><button type="button" className="global-move-target-open" onClick={()=>{setFolderId(folder.id);setContextTarget({projectId:project.id,folderId:folder.id})}}><span data-gui-copy="copy0247"><GuiCopy id="copy0247.0" /></span><strong>{folder.name}</strong><small>{folders.filter(child=>child.parentId===folder.id).length} sous-dossier(s) · {(project.documents||[]).filter(document=>document.folderId===folder.id).length} document(s)</small></button><button data-gui-copy="copy0248" type="button" className="global-move-here" disabled={moving} onClick={()=>void moveHere({projectId:project.id,folderId:folder.id})}><GuiCopy id="copy0248.0" /></button></article>)}
           {request.kind==="document"&&currentDocuments.length>0&&<p className="global-move-current-files">{currentDocuments.length} document(s) présent(s) à cet emplacement.</p>}
         </div>}
-      {contextTarget&&<div className="global-move-context" role="menu"><span>Destination sélectionnée</span><button type="button" disabled={moving} onClick={()=>void moveHere(contextTarget)}>{moving?"Déplacement…":"Déplacer ici"}</button></div>}
+      {contextTarget&&<div className="global-move-context" role="menu"><span data-gui-copy="copy0249"><GuiCopy id="copy0249.0" /></span><button data-gui-copy="copy0250" type="button" disabled={moving} onClick={()=>void moveHere(contextTarget)}>{moving?<GuiCopy id="copy0250.0" />:<GuiCopy id="copy0250.1" />}</button></div>}
       {feedback&&<p className="global-move-feedback" role="alert">{feedback}</p>}
-      <footer><small>Clic droit sur une destination pour la sélectionner, puis « Déplacer ici ».</small><button type="button" onClick={onClose}>Annuler</button></footer>
+      <footer><small data-gui-copy="copy0251"><GuiCopy id="copy0251.0" /></small><button data-gui-copy="copy0252" type="button" onClick={onClose}><GuiCopy id="copy0252.0" /></button></footer>
     </section>
   </div>;
 }
@@ -1967,20 +1930,20 @@ function GlobalProjectTimeTracking({project,canTrack,isDemo,onCreate,now}:{proje
   const maxPerson=Math.max(1,...sortedPeople.map(person=>person.minutes));
   const maxSubject=Math.max(1,...sortedSubjects.map(([,minutes])=>minutes));
   return <section className="global-project-hours global-project-time-tracking">
-    {isDemo&&<p className="global-project-demo-note">Données d’exemple du mode édition uniquement. Elles restent dans la simulation locale et ne sont jamais envoyées à la base réelle.</p>}
-    <header className="global-project-time-toolbar"><div><span>SUIVI DES HEURES TRAVAILLÉES</span><strong>{hoursLabel}</strong></div><label>Période<select value={period} onChange={event=>setPeriod(event.target.value as typeof period)}><option value="7">7 derniers jours</option><option value="30">30 derniers jours</option><option value="90">90 derniers jours</option><option value="all">Depuis le début</option></select></label></header>
-    <div className="global-project-time-metrics"><article><span>HEURES ENREGISTRÉES</span><strong>{hoursLabel}</strong></article><article><span>INTERVENANTS</span><strong>{people.size}</strong></article><article><span>ENTRÉES DE TEMPS</span><strong>{visibleEntries.length}</strong></article></div>
-    <section className="global-project-time-chart"><header><div><span>ÉVOLUTION</span><h4>{monthlyChart?"Temps travaillé par mois":"Temps travaillé par jour"}</h4></div><small>{monthlyChart?"Heures cumulées par mois":"Heures cumulées par journée"}</small></header>
-      {visibleEntries.length?<div className="global-project-bar-chart" role="img" aria-label={`Évolution du temps de travail sur ${period==="all"?"la période complète":`${chartRangeCount} jours`}`} style={{overflowX:"auto"}}>{chartDays.map(day=><div className="global-project-bar-row" key={day.key} title={`${day.label}: ${formatDuration(day.minutes)}`}><strong>{day.minutes?(day.minutes/60).toFixed(1):"—"}</strong><i><b style={{height:`${Math.max(day.minutes?4:0,(day.minutes/maxDay)*100)}%`}}/></i><span>{day.label}</span></div>)}</div>:<p className="global-project-empty">Aucune heure enregistrée sur cette période.</p>}
+    {isDemo&&<p data-gui-copy="copy0253" className="global-project-demo-note"><GuiCopy id="copy0253.0" /></p>}
+    <header className="global-project-time-toolbar"><div><span data-gui-copy="copy0254"><GuiCopy id="copy0254.0" /></span><strong>{hoursLabel}</strong></div><label data-gui-copy="copy1265"><GuiCopy id="copy1265.0" /><select value={period} onChange={event=>setPeriod(event.target.value as typeof period)}><option value="7">7 derniers jours</option><option value="30">30 derniers jours</option><option value="90">90 derniers jours</option><option value="all">Depuis le début</option></select></label></header>
+    <div className="global-project-time-metrics"><article><span data-gui-copy="copy0255"><GuiCopy id="copy0255.0" /></span><strong>{hoursLabel}</strong></article><article><span data-gui-copy="copy0256"><GuiCopy id="copy0256.0" /></span><strong>{people.size}</strong></article><article><span data-gui-copy="copy0257"><GuiCopy id="copy0257.0" /></span><strong>{visibleEntries.length}</strong></article></div>
+    <section className="global-project-time-chart"><header><div><span data-gui-copy="copy0258"><GuiCopy id="copy0258.0" /></span><h4 data-gui-copy="copy0259">{monthlyChart?<GuiCopy id="copy0259.0" />:<GuiCopy id="copy0259.1" />}</h4></div><small data-gui-copy="copy0260">{monthlyChart?<GuiCopy id="copy0260.0" />:<GuiCopy id="copy0260.1" />}</small></header>
+      {visibleEntries.length?<div className="global-project-bar-chart" role="img" aria-label={`Évolution du temps de travail sur ${period==="all"?"la période complète":`${chartRangeCount} jours`}`} style={{overflowX:"auto"}}>{chartDays.map(day=><div className="global-project-bar-row" key={day.key} title={`${day.label}: ${formatDuration(day.minutes)}`}><strong>{day.minutes?(day.minutes/60).toFixed(1):"—"}</strong><i><b style={{height:`${Math.max(day.minutes?4:0,(day.minutes/maxDay)*100)}%`}}/></i><span>{day.label}</span></div>)}</div>:<p data-gui-copy="copy0261" className="global-project-empty"><GuiCopy id="copy0261.0" /></p>}
     </section>
     <div className="global-project-time-distributions">
-      <section className="global-project-time-by-task"><header><div><span>RÉPARTITION</span><h4>Par intervenant</h4></div></header>{sortedPeople.length?sortedPeople.map(person=><article key={person.name}><span>{person.name}</span><i><b style={{width:`${Math.max(3,(person.minutes/maxPerson)*100)}%`}}/></i><strong>{formatDuration(person.minutes)}</strong></article>):<p>Aucun intervenant pour cette période.</p>}</section>
-      <section className="global-project-time-by-task"><header><div><span>RÉPARTITION</span><h4>Par sujet</h4></div></header>{sortedSubjects.length?sortedSubjects.map(([name,minutes])=><article key={name}><span>{name}</span><i><b style={{width:`${Math.max(3,(minutes/maxSubject)*100)}%`}}/></i><strong>{formatDuration(minutes)}</strong></article>):<p>Aucun sujet pour cette période.</p>}</section>
+      <section className="global-project-time-by-task"><header><div><span data-gui-copy="copy0262"><GuiCopy id="copy0262.0" /></span><h4 data-gui-copy="copy0263"><GuiCopy id="copy0263.0" /></h4></div></header>{sortedPeople.length?sortedPeople.map(person=><article key={person.name}><span>{person.name}</span><i><b style={{width:`${Math.max(3,(person.minutes/maxPerson)*100)}%`}}/></i><strong>{formatDuration(person.minutes)}</strong></article>):<p data-gui-copy="copy0264"><GuiCopy id="copy0264.0" /></p>}</section>
+      <section className="global-project-time-by-task"><header><div><span data-gui-copy="copy0265"><GuiCopy id="copy0265.0" /></span><h4 data-gui-copy="copy0266"><GuiCopy id="copy0266.0" /></h4></div></header>{sortedSubjects.length?sortedSubjects.map(([name,minutes])=><article key={name}><span>{name}</span><i><b style={{width:`${Math.max(3,(minutes/maxSubject)*100)}%`}}/></i><strong>{formatDuration(minutes)}</strong></article>):<p data-gui-copy="copy0267"><GuiCopy id="copy0267.0" /></p>}</section>
     </div>
-    <section className="global-project-time-entry-section"><header><div><span>HISTORIQUE</span><h4>Temps saisis</h4></div><small>Début · fin · durée · intervenant</small></header>{visibleEntries.length?<ol>{[...visibleEntries].sort((a,b)=>b.startedAt.localeCompare(a.startedAt)).map(entry=><li key={entry.id}><b>{entry.subject}</b><span>{entry.personName}</span><time>{new Date(entry.startedAt).toLocaleString("fr-CH")} – {new Date(entry.endedAt).toLocaleTimeString("fr-CH",{hour:"2-digit",minute:"2-digit"})}</time><strong>{formatDuration(entry.minutes)}</strong></li>)}</ol>:<p>Aucune entrée de temps pour cette période.</p>}</section>
-    {canTrack&&<section className="global-project-time-entry-form"><header><div><span>AJOUTER DU TEMPS</span><h4>Saisie horaire</h4></div><button type="button" className={timerStartedAt?"danger-action":"primary"} disabled={saving} onClick={()=>void toggleTimer()}>{timerStartedAt?"Arrêter et enregistrer":"Démarrer le chronomètre"}</button></header>
+    <section className="global-project-time-entry-section"><header><div><span data-gui-copy="copy0268"><GuiCopy id="copy0268.0" /></span><h4 data-gui-copy="copy0269"><GuiCopy id="copy0269.0" /></h4></div><small data-gui-copy="copy0270"><GuiCopy id="copy0270.0" /></small></header>{visibleEntries.length?<ol>{[...visibleEntries].sort((a,b)=>b.startedAt.localeCompare(a.startedAt)).map(entry=><li key={entry.id}><b>{entry.subject}</b><span>{entry.personName}</span><time>{new Date(entry.startedAt).toLocaleString("fr-CH")} – {new Date(entry.endedAt).toLocaleTimeString("fr-CH",{hour:"2-digit",minute:"2-digit"})}</time><strong>{formatDuration(entry.minutes)}</strong></li>)}</ol>:<p data-gui-copy="copy0271"><GuiCopy id="copy0271.0" /></p>}</section>
+    {canTrack&&<section className="global-project-time-entry-form"><header><div><span data-gui-copy="copy0272"><GuiCopy id="copy0272.0" /></span><h4 data-gui-copy="copy0273"><GuiCopy id="copy0273.0" /></h4></div><button data-gui-copy="copy0274" type="button" className={timerStartedAt?"danger-action":"primary"} disabled={saving} onClick={()=>void toggleTimer()}>{timerStartedAt?<GuiCopy id="copy0274.0" />:<GuiCopy id="copy0274.1" />}</button></header>
       {timerStartedAt&&<p className="global-project-timer-running" role="status">Chronomètre en cours depuis {timerStartedAt.toLocaleTimeString("fr-CH",{hour:"2-digit",minute:"2-digit"})} · sujet « {subject} ».</p>}
-      <form onSubmit={event=>void submitEntry(event)}><label>Sujet du travail<input list={`global-project-subjects-${project.id}`} maxLength={120} value={subject} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setSubject(event.target.value)} required/><datalist id={`global-project-subjects-${project.id}`}>{project.taskSubjects.map(item=><option key={item.id} value={item.name}/>)}</datalist></label><label>Tâche liée (facultatif)<select value={taskId} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setTaskId(event.target.value)}><option value="">Aucune tâche</option>{project.tasks.map(task=><option key={task.id} value={task.id}>{task.title}</option>)}</select></label><label>Séance liée (facultatif)<select value={sessionId} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setSessionId(event.target.value)}><option value="">Aucune séance</option>{(project.sessions||[]).filter(session=>session.status!=="cancelled").map(session=><option key={session.id} value={session.id}>{session.title}</option>)}</select></label><label>Début<input type="datetime-local" value={startedAt} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setStartedAt(event.target.value)} required/></label><label>Fin<input type="datetime-local" value={endedAt} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setEndedAt(event.target.value)} required/></label><button type="submit" className="primary" disabled={saving||Boolean(timerStartedAt)||!canTrack}>{saving?"Enregistrement…":"Enregistrer la période"}</button></form>{feedback&&<p role="status" className="global-project-time-feedback">{feedback}</p>}
+      <form onSubmit={event=>void submitEntry(event)}><label data-gui-copy="copy1266"><GuiCopy id="copy1266.0" /><input list={`global-project-subjects-${project.id}`} maxLength={120} value={subject} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setSubject(event.target.value)} required/><datalist id={`global-project-subjects-${project.id}`}>{project.taskSubjects.map(item=><option key={item.id} value={item.name}/>)}</datalist></label><label data-gui-copy="copy1267"><GuiCopy id="copy1267.0" /><select value={taskId} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setTaskId(event.target.value)}><option value="">Aucune tâche</option>{project.tasks.map(task=><option key={task.id} value={task.id}>{task.title}</option>)}</select></label><label data-gui-copy="copy1268"><GuiCopy id="copy1268.0" /><select value={sessionId} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setSessionId(event.target.value)}><option value="">Aucune séance</option>{(project.sessions||[]).filter(session=>session.status!=="cancelled").map(session=><option key={session.id} value={session.id}>{session.title}</option>)}</select></label><label data-gui-copy="copy1269"><GuiCopy id="copy1269.0" /><input type="datetime-local" value={startedAt} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setStartedAt(event.target.value)} required/></label><label data-gui-copy="copy1270"><GuiCopy id="copy1270.0" /><input type="datetime-local" value={endedAt} disabled={saving||Boolean(timerStartedAt)} onChange={event=>setEndedAt(event.target.value)} required/></label><button data-gui-copy="copy0275" type="submit" className="primary" disabled={saving||Boolean(timerStartedAt)||!canTrack}>{saving?<GuiCopy id="copy0275.0" />:<GuiCopy id="copy0275.1" />}</button></form>{feedback&&<p role="status" className="global-project-time-feedback">{feedback}</p>}
     </section>}
   </section>;
 }
@@ -2032,35 +1995,35 @@ function GlobalProjectDocumentsExplorer({project,canImport,canExport,canMove,can
   };
   return <section className="global-project-document-explorer" aria-label="Explorateur de documents du projet">
     <header className="global-project-document-toolbar">
-      <div><span>EXPLORATEUR DE FICHIERS</span><h3>Documents du projet</h3><p>Les documents des tâches et des séances sont aussi accessibles ici.</p></div>
+      <div><span data-gui-copy="copy0276"><GuiCopy id="copy0276.0" /></span><h3 data-gui-copy="copy0277"><GuiCopy id="copy0277.0" /></h3><p data-gui-copy="copy0278"><GuiCopy id="copy0278.0" /></p></div>
       <div className="global-project-document-tools">
-        {canImport&&<><button type="button" disabled={saving} onClick={()=>setFolderDialog({name:""})}>＋ Nouveau dossier</button><button type="button" disabled={saving} onClick={()=>fileInput.current?.click()}>↑ Importer un document</button><input ref={fileInput} type="file" hidden onChange={event=>void uploadFile(event)}/></>}
+        {canImport&&<><button data-gui-copy="copy0279" type="button" disabled={saving} onClick={()=>setFolderDialog({name:""})}><GuiCopy id="copy0279.0" /></button><button data-gui-copy="copy0280" type="button" disabled={saving} onClick={()=>fileInput.current?.click()}><GuiCopy id="copy0280.0" /></button><input ref={fileInput} type="file" hidden onChange={event=>void uploadFile(event)}/></>}
       </div>
     </header>
     <nav className="global-project-document-breadcrumb" aria-label="Chemin du dossier">
-      <button type="button" className={!folderId?"active":""} onClick={()=>openFolder(null)}>Documents</button>
-      {folderTrail.map(folder=><Fragment key={folder.id}><span>›</span><button type="button" className={folder.id===folderId?"active":""} onClick={()=>openFolder(folder.id)}>{folder.name}</button></Fragment>)}
+      <button data-gui-copy="copy0281" type="button" className={!folderId?"active":""} onClick={()=>openFolder(null)}><GuiCopy id="copy0281.0" /></button>
+      {folderTrail.map(folder=><Fragment key={folder.id}><span data-gui-copy="copy0282"><GuiCopy id="copy0282.0" /></span><button type="button" className={folder.id===folderId?"active":""} onClick={()=>openFolder(folder.id)}>{folder.name}</button></Fragment>)}
     </nav>
-    <div className="global-project-document-search"><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Rechercher un dossier ou coller un lien de dossier"/>{pastedFolder&&<button type="button" onClick={()=>openFolder(pastedFolder.id)}>Ouvrir le dossier collé</button>}</div>
+    <div className="global-project-document-search"><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Rechercher un dossier ou coller un lien de dossier"/>{pastedFolder&&<button data-gui-copy="copy0283" type="button" onClick={()=>openFolder(pastedFolder.id)}><GuiCopy id="copy0283.0" /></button>}</div>
     <div className="global-project-document-list">
       {currentFolders.map(folder=>{
         const children=folders.some(child=>child.parentId===folder.id)||documents.some(document=>document.folderId===folder.id);
         return <article className="global-project-folder-row" key={folder.id}>
-          <button type="button" className="global-project-folder-open" onClick={()=>openFolder(folder.id)}><span>▰</span><strong>{folder.name}</strong><small>{folders.filter(child=>child.parentId===folder.id).length} dossier(s) · {documents.filter(document=>document.folderId===folder.id).length} document(s)</small></button>
-          <details className="global-item-actions"><summary aria-label={`Actions pour le dossier ${folder.name}`}>⋮</summary><div role="menu"><button type="button" role="menuitem" onClick={()=>{void navigator.clipboard?.writeText(`${window.location.origin}/global-projects/${project.id}/folders/${folder.id}`)}}>Copier le lien</button>{canModify&&<button type="button" role="menuitem" onClick={()=>setFolderDialog({id:folder.id,name:folder.name})}>Renommer</button>}{canDelete&&<button type="button" role="menuitem" onClick={()=>{if(window.confirm(`Supprimer le dossier « ${folder.name} » ?`)){if(children)setFeedback("Le dossier doit être vide avant sa suppression.");else void onDeleteFolder(project.id,folder.id)}}}>Supprimer</button>}</div></details>
+          <button type="button" className="global-project-folder-open" onClick={()=>openFolder(folder.id)}><span data-gui-copy="copy0284"><GuiCopy id="copy0284.0" /></span><strong>{folder.name}</strong><small>{folders.filter(child=>child.parentId===folder.id).length} dossier(s) · {documents.filter(document=>document.folderId===folder.id).length} document(s)</small></button>
+          <details className="global-item-actions"><summary data-gui-copy="copy0285" aria-label={`Actions pour le dossier ${folder.name}`}><GuiCopy id="copy0285.0" /></summary><div role="menu"><button data-gui-copy="copy0286" type="button" role="menuitem" onClick={()=>{void navigator.clipboard?.writeText(`${window.location.origin}/global-projects/${project.id}/folders/${folder.id}`)}}><GuiCopy id="copy0286.0" /></button>{canModify&&<button data-gui-copy="copy0287" type="button" role="menuitem" onClick={()=>setFolderDialog({id:folder.id,name:folder.name})}><GuiCopy id="copy0287.0" /></button>}{canDelete&&<button data-gui-copy="copy0288" type="button" role="menuitem" onClick={()=>{if(window.confirm(`Supprimer le dossier « ${folder.name} » ?`)){if(children)setFeedback("Le dossier doit être vide avant sa suppression.");else void onDeleteFolder(project.id,folder.id)}}}><GuiCopy id="copy0288.0" /></button>}</div></details>
         </article>;
       })}
       {currentDocuments.map(document=><article className="global-project-file-row" key={document.id}>
         <span className="global-project-file-icon">{document.originalName.split(".").pop()?.toUpperCase()||"FILE"}</span>
         <div><strong>{document.originalName}</strong><small>{contextFor(document)} · {document.uploadedBy||"Participant"} · {new Date(document.createdAt).toLocaleDateString("fr-CH")}</small></div>
-        {canExport?<a className="global-project-file-consult" href={`${document.downloadUrl}?inline=1`} target="_blank" rel="noreferrer">Consulter</a>:<span className="global-project-file-readonly">Lecture seule</span>}
-        {canExport&&<a className="global-project-file-download" href={document.downloadUrl} download={document.originalName}>Télécharger</a>}
+        {canExport?<a data-gui-copy="copy0289" className="global-project-file-consult" href={`${document.downloadUrl}?inline=1`} target="_blank" rel="noreferrer"><GuiCopy id="copy0289.0" /></a>:<span data-gui-copy="copy0290" className="global-project-file-readonly"><GuiCopy id="copy0290.0" /></span>}
+        {canExport&&<a data-gui-copy="copy0291" className="global-project-file-download" href={document.downloadUrl} download={document.originalName}><GuiCopy id="copy0291.0" /></a>}
         <GlobalItemMenu label={document.originalName} canMove={canMove} canDelete={canDelete} onMove={()=>onRequestMove({kind:"document",id:document.id,sourceProjectId:project.id,label:document.originalName})} onDelete={()=>void onDeleteDocument(project.id,document.id)}/>
       </article>)}
-      {!currentFolders.length&&!currentDocuments.length&&<div className="global-project-empty"><b>Ce dossier est vide</b><p>Importez un document ou créez un sous-dossier pour commencer.</p></div>}
+      {!currentFolders.length&&!currentDocuments.length&&<div className="global-project-empty"><b data-gui-copy="copy0292"><GuiCopy id="copy0292.0" /></b><p data-gui-copy="copy0293"><GuiCopy id="copy0293.0" /></p></div>}
     </div>
     {feedback&&<p className="global-project-file-feedback" role="alert">{feedback}</p>}
-    {folderDialog&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setFolderDialog(null)}><form className="global-project-submodal global-project-item-form" onSubmit={event=>void saveFolder(event)} onMouseDown={event=>event.stopPropagation()}><header><div><span>EXPLORATEUR DE FICHIERS</span><h3>{folderDialog.id?"Renommer le dossier":"Créer un dossier"}</h3></div><button type="button" aria-label="Fermer" onClick={()=>setFolderDialog(null)}>×</button></header><label>Nom du dossier<input autoFocus required maxLength={120} value={folderDialog.name} onChange={event=>setFolderDialog(current=>current?{...current,name:event.target.value}:current)}/></label><footer><button type="button" disabled={saving} onClick={()=>setFolderDialog(null)}>Annuler</button><button type="submit" className="primary" disabled={saving||!folderDialog.name.trim()}>{saving?"Enregistrement…":"Enregistrer"}</button></footer></form></div>}
+    {folderDialog&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setFolderDialog(null)}><form className="global-project-submodal global-project-item-form" onSubmit={event=>void saveFolder(event)} onMouseDown={event=>event.stopPropagation()}><header><div><span data-gui-copy="copy0294"><GuiCopy id="copy0294.0" /></span><h3 data-gui-copy="copy0295">{folderDialog.id?<GuiCopy id="copy0295.0" />:<GuiCopy id="copy0295.1" />}</h3></div><button data-gui-copy="copy0296" type="button" aria-label="Fermer" onClick={()=>setFolderDialog(null)}><GuiCopy id="copy0296.0" /></button></header><label data-gui-copy="copy1271"><GuiCopy id="copy1271.0" /><input autoFocus required maxLength={120} value={folderDialog.name} onChange={event=>setFolderDialog(current=>current?{...current,name:event.target.value}:current)}/></label><footer><button data-gui-copy="copy0297" type="button" disabled={saving} onClick={()=>setFolderDialog(null)}><GuiCopy id="copy0297.0" /></button><button data-gui-copy="copy0298" type="submit" className="primary" disabled={saving||!folderDialog.name.trim()}>{saving?<GuiCopy id="copy0298.0" />:<GuiCopy id="copy0298.1" />}</button></footer></form></div>}
   </section>;
 }
 
@@ -2285,23 +2248,23 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
     return ()=>window.removeEventListener("keydown",onKeyDown);
   },[boards,selectedBoard,selectedPage,selectedBlockId,isFullscreen]);
   return <section className="global-project-board-tool">
-    <header><div><span>NOTES VISUELLES DU PROJET</span><h3>Board</h3></div>{!selectedBoard&&<button type="button" className="primary" onClick={()=>setCreateOpen(true)}>＋ Nouveau board</button>}{selectedBoard&&<button type="button" onClick={()=>setSelectedBoardId(null)}>Tous les boards</button>}</header>
+    <header><div><span data-gui-copy="copy0299"><GuiCopy id="copy0299.0" /></span><h3 data-gui-copy="copy0300"><GuiCopy id="copy0300.0" /></h3></div>{!selectedBoard&&<button data-gui-copy="copy0301" type="button" className="primary" onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0301.0" /></button>}{selectedBoard&&<button data-gui-copy="copy0302" type="button" onClick={()=>setSelectedBoardId(null)}><GuiCopy id="copy0302.0" /></button>}</header>
     {storageError&&<p role="alert">{storageError}</p>}
     {!selectedBoard&&<>
       {boards.length?<div className="global-project-board-card-grid">{boards.map(board=><article className="global-project-board-card" key={board.id}>
-        <button type="button" onClick={()=>{setSelectedBoardId(board.id);setSelectedPageId(board.pages[0]?.id||null)}}><i>▦</i><span><small>BOARD · {board.pages.length} onglet{board.pages.length>1?"s":""}</small><strong>{board.name}</strong><em>{board.summary||"Sans résumé"}</em></span><b>Ouvrir ›</b></button>
-        <details className="global-item-actions"><summary aria-label={`Actions pour ${board.name}`} title="Actions">⋮</summary><div><button type="button" onClick={()=>deleteBoard(board.id)}>Supprimer</button></div></details>
-      </article>)}</div>:<div className="global-project-board-empty"><i>▦</i><b>Votre Board est vide</b><p>Créez un board avec un nom et un résumé, puis ajoutez des onglets.</p><button type="button" onClick={()=>setCreateOpen(true)}>＋ Créer un premier board</button></div>}
+        <button type="button" onClick={()=>{setSelectedBoardId(board.id);setSelectedPageId(board.pages[0]?.id||null)}}><i data-gui-copy="copy0303"><GuiCopy id="copy0303.0" /></i><span><small>BOARD · {board.pages.length} onglet{board.pages.length>1?"s":""}</small><strong>{board.name}</strong><em>{board.summary||"Sans résumé"}</em></span><b data-gui-copy="copy0304"><GuiCopy id="copy0304.0" /></b></button>
+        <details className="global-item-actions"><summary data-gui-copy="copy0305" aria-label={`Actions pour ${board.name}`} title="Actions"><GuiCopy id="copy0305.0" /></summary><div><button data-gui-copy="copy0306" type="button" onClick={()=>deleteBoard(board.id)}><GuiCopy id="copy0306.0" /></button></div></details>
+      </article>)}</div>:<div className="global-project-board-empty"><i data-gui-copy="copy0307"><GuiCopy id="copy0307.0" /></i><b data-gui-copy="copy0308"><GuiCopy id="copy0308.0" /></b><p data-gui-copy="copy0309"><GuiCopy id="copy0309.0" /></p><button data-gui-copy="copy0310" type="button" onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0310.0" /></button></div>}
     </>}
     {selectedBoard&&selectedPage&&<div ref={workspaceRef} className={`global-project-board-workspace${isFullscreen?" is-fullscreen":""}`}>
       <aside>
-        <div><span>BOARD</span><strong>{selectedBoard.name}</strong><p>{selectedBoard.summary||"Sans résumé"}</p></div>
+        <div><span data-gui-copy="copy0311"><GuiCopy id="copy0311.0" /></span><strong>{selectedBoard.name}</strong><p>{selectedBoard.summary||"Sans résumé"}</p></div>
         <nav aria-label="Pages du board">{selectedBoard.pages.map((page,index)=><button type="button" className={selectedPage.id===page.id?"active":""} key={page.id} title={page.title} onClick={()=>setSelectedPageId(page.id)}><small>{String(index+1).padStart(2,"0")}</small><span>{page.title}</span></button>)}</nav>
-        <button type="button" className="global-project-board-add-page" onClick={addPage}>＋ Nouvel onglet</button>
+        <button data-gui-copy="copy0312" type="button" className="global-project-board-add-page" onClick={addPage}><GuiCopy id="copy0312.0" /></button>
       </aside>
       <article className="global-project-board-canvas">
         <header><input value={selectedPage.title} maxLength={120} aria-label="Titre de l’onglet" onChange={event=>updateBoard(selectedBoard.id,board=>({...board,pages:board.pages.map(page=>page.id===selectedPage.id?{...page,title:event.target.value}:page)}))}/>
-          <div><label>＋ Image<input type="file" accept="image/*" onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(file)readImage(file,80,80)}}/></label><button type="button" onClick={()=>addBlock("text","",80,80)}>＋ Texte</button><button type="button" aria-pressed={drawing} className={drawing?"global-project-board-pencil active":"global-project-board-pencil"} onClick={()=>setDrawing(!drawing)}>✎ Crayon</button>{drawing&&<div className="global-project-board-pencil-options"><label>Couleur<input aria-label="Couleur du crayon" type="color" value={drawingColor} onChange={event=>setDrawingColor(event.target.value)}/></label><label>Taille<input aria-label="Taille du trait" type="range" min="1" max="32" value={drawingWidth} onChange={event=>setDrawingWidth(Number(event.target.value))}/><output>{drawingWidth}px</output></label></div>}<button type="button" disabled={selectedBoard.pages.length===1} onClick={deletePage}>Supprimer l’onglet</button><button type="button" className="global-project-board-fullscreen" onClick={()=>void toggleFullscreen()}>{isFullscreen?"⊗ Quitter":"⛶ Plein écran"}</button></div>
+          <div><label data-gui-copy="copy1272"><GuiCopy id="copy1272.0" /><input type="file" accept="image/*" onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(file)readImage(file,80,80)}}/></label><button data-gui-copy="copy0313" type="button" onClick={()=>addBlock("text","",80,80)}><GuiCopy id="copy0313.0" /></button><button data-gui-copy="copy0314" type="button" aria-pressed={drawing} className={drawing?"global-project-board-pencil active":"global-project-board-pencil"} onClick={()=>setDrawing(!drawing)}><GuiCopy id="copy0314.0" /></button>{drawing&&<div className="global-project-board-pencil-options"><label data-gui-copy="copy1273"><GuiCopy id="copy1273.0" /><input aria-label="Couleur du crayon" type="color" value={drawingColor} onChange={event=>setDrawingColor(event.target.value)}/></label><label data-gui-copy="copy1274"><GuiCopy id="copy1274.0" /><input aria-label="Taille du trait" type="range" min="1" max="32" value={drawingWidth} onChange={event=>setDrawingWidth(Number(event.target.value))}/><output>{drawingWidth}px</output></label></div>}<button data-gui-copy="copy0315" type="button" disabled={selectedBoard.pages.length===1} onClick={deletePage}><GuiCopy id="copy0315.0" /></button><button data-gui-copy="copy0316" type="button" className="global-project-board-fullscreen" onClick={()=>void toggleFullscreen()}>{isFullscreen?<GuiCopy id="copy0316.0" />:<GuiCopy id="copy0316.1" />}</button></div>
         </header>
         <div className="global-project-board-free-canvas"
           onClick={event=>{if(event.target===event.currentTarget)setSelectedBlockId(null)}}
@@ -2335,14 +2298,14 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
             onDragStart={event=>{const rect=event.currentTarget.getBoundingClientRect();dragRef.current={id:block.id,x:event.clientX-rect.left,y:event.clientY-rect.top};event.dataTransfer.setData("text/x-board-block",block.id)}}
             onDragEnd={()=>{dragRef.current=null}}
             onDragOver={event=>event.preventDefault()}>
-            <nav><button type="button" draggable={false} onClick={()=>updateBlock(block.id,{width:Math.min(520,(block.width||260)+40)})} aria-label="Élargir">↔</button><button type="button" draggable={false} onClick={()=>removeBlock(block.id)} aria-label="Supprimer le bloc">×</button></nav>
+            <nav><button data-gui-copy="copy0317" type="button" draggable={false} onClick={()=>updateBlock(block.id,{width:Math.min(520,(block.width||260)+40)})} aria-label="Élargir"><GuiCopy id="copy0317.0" /></button><button data-gui-copy="copy0318" type="button" draggable={false} onClick={()=>removeBlock(block.id)} aria-label="Supprimer le bloc"><GuiCopy id="copy0318.0" /></button></nav>
             {block.type==="text"?<textarea value={block.content} rows={5} maxLength={12000} placeholder="Écrivez ici…" onChange={event=>updateBlock(block.id,{content:event.target.value})}/>:<><img src={block.content} alt={block.caption||"Image du board"} draggable={false}/><input value={block.caption||""} maxLength={180} placeholder="Description de l’image" onChange={event=>updateBlock(block.id,{caption:event.target.value})}/></>}
           </section>)}
-          {!selectedPage.blocks.length&&<button type="button" className="global-project-board-add-block" onClick={()=>addBlock("text")}>＋ Ajouter du texte ou déposer une image</button>}
+          {!selectedPage.blocks.length&&<button data-gui-copy="copy0319" type="button" className="global-project-board-add-block" onClick={()=>addBlock("text")}><GuiCopy id="copy0319.0" /></button>}
         </div>
       </article>
     </div>}
-    {createOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="global-project-submodal global-project-board-create" role="dialog" aria-modal="true" aria-label="Créer un board" onMouseDown={event=>event.stopPropagation()}><header><div><span>NOUVEAU BOARD</span><h3>Créer un board</h3></div><button type="button" aria-label="Fermer" onClick={()=>setCreateOpen(false)}>×</button></header><label>Nom du board<input autoFocus value={name} maxLength={120} placeholder="Ex. Étude du produit" onChange={event=>setName(event.target.value)}/></label><label>Résumé<textarea value={summary} rows={4} maxLength={500} placeholder="Présentez brièvement l’objectif du board." onChange={event=>setSummary(event.target.value)}/></label><footer><button type="button" onClick={()=>setCreateOpen(false)}>Annuler</button><button type="button" className="primary" disabled={!name.trim()} onClick={createBoard}>Créer le board</button></footer></section></div>}
+    {createOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="global-project-submodal global-project-board-create" role="dialog" aria-modal="true" aria-label="Créer un board" onMouseDown={event=>event.stopPropagation()}><header><div><span data-gui-copy="copy0320"><GuiCopy id="copy0320.0" /></span><h3 data-gui-copy="copy0321"><GuiCopy id="copy0321.0" /></h3></div><button data-gui-copy="copy0322" type="button" aria-label="Fermer" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0322.0" /></button></header><label data-gui-copy="copy1275"><GuiCopy id="copy1275.0" /><input autoFocus value={name} maxLength={120} placeholder="Ex. Étude du produit" onChange={event=>setName(event.target.value)}/></label><label data-gui-copy="copy1276"><GuiCopy id="copy1276.0" /><textarea value={summary} rows={4} maxLength={500} placeholder="Présentez brièvement l’objectif du board." onChange={event=>setSummary(event.target.value)}/></label><footer><button data-gui-copy="copy0323" type="button" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0323.0" /></button><button data-gui-copy="copy0324" type="button" className="primary" disabled={!name.trim()} onClick={createBoard}><GuiCopy id="copy0324.0" /></button></footer></section></div>}
   </section>;
 }
 
@@ -2361,19 +2324,19 @@ function GlobalProjectToolbox({project,projectId,currentUserId,tabs,canManage,ca
       if(await onCreateNote({projectId,title:noteTitle.trim(),subject:noteSubject.trim(),description:noteDescription.trim()})){setNoteTitle("");setNoteSubject("");setNoteDescription("")}
     }finally{setSaving(false)}
   };
-  if(tool==="Checklist")return <section className="global-project-toolbox"><header><button type="button" className="global-project-tool-back" onClick={()=>setTool(null)}>← Tous les outils</button></header><MyPersonalChecklists projectId={projectId} readOnly={readOnly} showLegacy canCreate={canManage} canModify={canModify} canDelete={canDelete}/></section>;
-  if(tool==="Board")return <section className="global-project-toolbox"><header><button type="button" className="global-project-tool-back" onClick={()=>setTool(null)}>← Tous les outils</button></header><GlobalProjectBoard projectId={projectId}/></section>;
+  if(tool==="Checklist")return <section className="global-project-toolbox"><header><button data-gui-copy="copy0325" type="button" className="global-project-tool-back" onClick={()=>setTool(null)}><GuiCopy id="copy0325.0" /></button></header><MyPersonalChecklists projectId={projectId} readOnly={readOnly} showLegacy canCreate={canManage} canModify={canModify} canDelete={canDelete}/></section>;
+  if(tool==="Board")return <section className="global-project-toolbox"><header><button data-gui-copy="copy0326" type="button" className="global-project-tool-back" onClick={()=>setTool(null)}><GuiCopy id="copy0326.0" /></button></header><GlobalProjectBoard projectId={projectId}/></section>;
   if(tool==="Bloc Note")return <section className="global-project-toolbox global-project-note-tool">
-    <header><button type="button" className="global-project-tool-back" onClick={()=>setTool(null)}>← Tous les outils</button><div><span>NOTES DU PROJET</span><h3>Bloc Note</h3></div></header>
+    <header><button data-gui-copy="copy0327" type="button" className="global-project-tool-back" onClick={()=>setTool(null)}><GuiCopy id="copy0327.0" /></button><div><span data-gui-copy="copy0328"><GuiCopy id="copy0328.0" /></span><h3 data-gui-copy="copy0329"><GuiCopy id="copy0329.0" /></h3></div></header>
     <ProjectNotebooks projectId={projectId} currentUserId={currentUserId} readOnly={readOnly} canCreate={canManage} canModify={canModify} canDelete={canDelete}/>
-    <h3>Mes notes du projet</h3>
-    {canManage&&<div className="global-project-tool-note-form"><input value={noteTitle} maxLength={160} placeholder="Titre de la note" onChange={event=>setNoteTitle(event.target.value)}/><input value={noteSubject} maxLength={160} placeholder="Sujet" onChange={event=>setNoteSubject(event.target.value)}/><textarea value={noteDescription} rows={3} maxLength={3000} placeholder="Description" onChange={event=>setNoteDescription(event.target.value)}/><button type="button" className="primary" disabled={saving||!noteTitle.trim()} onClick={()=>void saveNote()}>{saving?"Enregistrement…":"＋ Ajouter la note"}</button></div>}
-    {project.notes?.length?<div className="global-project-note-grid">{project.notes.map(note=><article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={project.title}/><label>État<select value={note.status||"todo"} disabled={!canModify} onChange={event=>void onUpdateNote(projectId,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>{}} onDelete={()=>void onDeleteNote(projectId,note.id)}/></article>)}</div>:<p className="global-project-overview-empty">Aucune note dans ce projet.</p>}
+    <h3 data-gui-copy="copy0330"><GuiCopy id="copy0330.0" /></h3>
+    {canManage&&<div className="global-project-tool-note-form"><input value={noteTitle} maxLength={160} placeholder="Titre de la note" onChange={event=>setNoteTitle(event.target.value)}/><input value={noteSubject} maxLength={160} placeholder="Sujet" onChange={event=>setNoteSubject(event.target.value)}/><textarea value={noteDescription} rows={3} maxLength={3000} placeholder="Description" onChange={event=>setNoteDescription(event.target.value)}/><button data-gui-copy="copy0331" type="button" className="primary" disabled={saving||!noteTitle.trim()} onClick={()=>void saveNote()}>{saving?<GuiCopy id="copy0331.0" />:<GuiCopy id="copy0331.1" />}</button></div>}
+    {project.notes?.length?<div className="global-project-note-grid">{project.notes.map(note=><article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={project.title}/><label data-gui-copy="copy1277"><GuiCopy id="copy1277.0" /><select value={note.status||"todo"} disabled={!canModify} onChange={event=>void onUpdateNote(projectId,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>{}} onDelete={()=>void onDeleteNote(projectId,note.id)}/></article>)}</div>:<p data-gui-copy="copy0332" className="global-project-overview-empty"><GuiCopy id="copy0332.0" /></p>}
   </section>;
-  return <section className="global-project-toolbox"><header><div><span>BOÎTE À OUTILS DU PROJET</span><h3>Outils disponibles</h3></div></header><div className="global-project-tool-grid">
-    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Checklist")}><i>✓</i><strong>Checklist</strong><small>Contrôles et étapes</small><b>Ouvrir ›</b></button>
-    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Board")}><i>▦</i><strong>Board</strong><small>Pages et notes libres</small><b>Ouvrir ›</b></button>
-    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Bloc Note")}><i>▤</i><strong>Bloc Note</strong><small>Notes liées au projet</small><b>Ouvrir ›</b></button>
+  return <section className="global-project-toolbox"><header><div><span data-gui-copy="copy0333"><GuiCopy id="copy0333.0" /></span><h3 data-gui-copy="copy0334"><GuiCopy id="copy0334.0" /></h3></div></header><div className="global-project-tool-grid">
+    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Checklist")}><i data-gui-copy="copy0335"><GuiCopy id="copy0335.0" /></i><strong data-gui-copy="copy0336"><GuiCopy id="copy0336.0" /></strong><small data-gui-copy="copy0337"><GuiCopy id="copy0337.0" /></small><b data-gui-copy="copy0338"><GuiCopy id="copy0338.0" /></b></button>
+    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Board")}><i data-gui-copy="copy0339"><GuiCopy id="copy0339.0" /></i><strong data-gui-copy="copy0340"><GuiCopy id="copy0340.0" /></strong><small data-gui-copy="copy0341"><GuiCopy id="copy0341.0" /></small><b data-gui-copy="copy0342"><GuiCopy id="copy0342.0" /></b></button>
+    <button type="button" className="global-project-tool-square" onClick={()=>setTool("Bloc Note")}><i data-gui-copy="copy0343"><GuiCopy id="copy0343.0" /></i><strong data-gui-copy="copy0344"><GuiCopy id="copy0344.0" /></strong><small data-gui-copy="copy0345"><GuiCopy id="copy0345.0" /></small><b data-gui-copy="copy0346"><GuiCopy id="copy0346.0" /></b></button>
   </div></section>;
 }
 
@@ -2435,37 +2398,37 @@ function GlobalProjectChecklist({projectId,location,tabs,activeTabOnly=false}:{p
 
   return <>
     {location==="Boîte à outils"&&<section className="global-project-toolbox">
-      <header><div><span>BOÎTE À OUTILS DU PROJET</span><h3>Outils disponibles</h3></div><button type="button" className="primary" onClick={openNew}>＋ Nouvelle checklist</button></header>
+      <header><div><span data-gui-copy="copy0347"><GuiCopy id="copy0347.0" /></span><h3 data-gui-copy="copy0348"><GuiCopy id="copy0348.0" /></h3></div><button data-gui-copy="copy0349" type="button" className="primary" onClick={openNew}><GuiCopy id="copy0349.0" /></button></header>
       {checklists.length?<div className="global-project-checklist-card-grid">{checklists.map(checklist=>{const completed=checklist.items.filter(item=>item.done).length;const progress=checklist.items.length?Math.round(completed/checklist.items.length*100):0;return <article className="global-project-checklist-card" key={checklist.id}>
-        <button type="button" className="global-project-checklist-card-open" onClick={()=>openEdit(checklist)}><i>✓</i><span><small>CHECKLIST · {checklist.location}</small><strong>{checklist.name}</strong><em>{completed}/{checklist.items.length} validées</em></span></button>
-        <details className="global-item-actions"><summary aria-label={`Actions pour ${checklist.name}`} title="Actions">⋮</summary><div><button type="button" onClick={()=>openEdit(checklist)}>Modifier / déplacer</button><button type="button" onClick={()=>deleteChecklist(checklist.id)}>Supprimer</button></div></details>
+        <button type="button" className="global-project-checklist-card-open" onClick={()=>openEdit(checklist)}><i data-gui-copy="copy0350"><GuiCopy id="copy0350.0" /></i><span><small>CHECKLIST · {checklist.location}</small><strong>{checklist.name}</strong><em>{completed}/{checklist.items.length} validées</em></span></button>
+        <details className="global-item-actions"><summary data-gui-copy="copy0351" aria-label={`Actions pour ${checklist.name}`} title="Actions"><GuiCopy id="copy0351.0" /></summary><div><button data-gui-copy="copy0352" type="button" onClick={()=>openEdit(checklist)}><GuiCopy id="copy0352.0" /></button><button data-gui-copy="copy0353" type="button" onClick={()=>deleteChecklist(checklist.id)}><GuiCopy id="copy0353.0" /></button></div></details>
         <div className="global-project-checklist-progress"><span style={{width:`${progress}%`}}></span></div>
         <div className="global-project-checklist-saved">{checklist.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} onChange={event=>setChecklists(current=>current.map(line=>line.id===checklist.id?{...line,items:line.items.map(saved=>saved.id===item.id?{...saved,done:event.target.checked}:saved)}:line))}/><span>{item.label}</span></label>)}</div>
-      </article>})}</div>:<p className="global-project-overview-empty">Aucune checklist créée. Créez une checklist pour commencer.</p>}
+      </article>})}</div>:<p data-gui-copy="copy0354" className="global-project-overview-empty"><GuiCopy id="copy0354.0" /></p>}
     </section>}
     {location!=="Boîte à outils"&&visible.length>0&&<section className="global-project-checklists-at-location">
       {visible.map(checklist=>{const completed=checklist.items.filter(item=>item.done).length;const progress=checklist.items.length?Math.round(completed/checklist.items.length*100):0;return <article className="global-project-checklist-card" key={checklist.id}>
-        <button type="button" className="global-project-checklist-card-open" onClick={()=>openEdit(checklist)}><i>✓</i><span><small>CHECKLIST</small><strong>{checklist.name}</strong><em>{completed}/{checklist.items.length} validées</em></span></button>
-        <details className="global-item-actions"><summary aria-label={`Actions pour ${checklist.name}`} title="Actions">⋮</summary><div><button type="button" onClick={()=>openEdit(checklist)}>Modifier / déplacer</button><button type="button" onClick={()=>deleteChecklist(checklist.id)}>Supprimer</button></div></details>
+        <button type="button" className="global-project-checklist-card-open" onClick={()=>openEdit(checklist)}><i data-gui-copy="copy0355"><GuiCopy id="copy0355.0" /></i><span><small data-gui-copy="copy0356"><GuiCopy id="copy0356.0" /></small><strong>{checklist.name}</strong><em>{completed}/{checklist.items.length} validées</em></span></button>
+        <details className="global-item-actions"><summary data-gui-copy="copy0357" aria-label={`Actions pour ${checklist.name}`} title="Actions"><GuiCopy id="copy0357.0" /></summary><div><button data-gui-copy="copy0358" type="button" onClick={()=>openEdit(checklist)}><GuiCopy id="copy0358.0" /></button><button data-gui-copy="copy0359" type="button" onClick={()=>deleteChecklist(checklist.id)}><GuiCopy id="copy0359.0" /></button></div></details>
         <div className="global-project-checklist-progress"><span style={{width:`${progress}%`}}></span></div>
         <div className="global-project-checklist-saved">{checklist.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} onChange={event=>setChecklists(current=>current.map(line=>line.id===checklist.id?{...line,items:line.items.map(saved=>saved.id===item.id?{...saved,done:event.target.checked}:saved)}:line))}/><span>{item.label}</span></label>)}</div>
       </article>})}
     </section>}
     {open&&<div className="global-project-submodal-backdrop" onMouseDown={()=>setOpen(false)}>
       <section className="global-project-checklist-modal" role="dialog" aria-modal="true" aria-label="Checklist du projet" onMouseDown={event=>event.stopPropagation()}>
-        <header><div><span>BOÎTE À OUTILS · CHECKLIST</span><h3>{editingId?"Modifier la checklist":"Créer une checklist"}</h3></div><button type="button" aria-label="Fermer" onClick={()=>setOpen(false)}>×</button></header>
+        <header><div><span data-gui-copy="copy0360"><GuiCopy id="copy0360.0" /></span><h3 data-gui-copy="copy0361">{editingId?<GuiCopy id="copy0361.0" />:<GuiCopy id="copy0361.1" />}</h3></div><button data-gui-copy="copy0362" type="button" aria-label="Fermer" onClick={()=>setOpen(false)}><GuiCopy id="copy0362.0" /></button></header>
         <div className="global-project-checklist-draft">
-          <label className="global-project-checklist-name">Nom de la checklist<input autoFocus value={name} maxLength={120} placeholder="Ex. Contrôle qualité" onChange={event=>setName(event.target.value)}/></label>
-          <label className="global-project-checklist-placement">Placer la checklist<select value={placement} onChange={event=>setPlacement(event.target.value)}>{tabs.map(tab=><option key={tab} value={tab}>{tab}</option>)}</select></label>
+          <label data-gui-copy="copy1278" className="global-project-checklist-name"><GuiCopy id="copy1278.0" /><input autoFocus value={name} maxLength={120} placeholder="Ex. Contrôle qualité" onChange={event=>setName(event.target.value)}/></label>
+          <label data-gui-copy="copy1279" className="global-project-checklist-placement"><GuiCopy id="copy1279.0" /><select value={placement} onChange={event=>setPlacement(event.target.value)}>{tabs.map(tab=><option key={tab} value={tab}>{tab}</option>)}</select></label>
           {draft.map((item,index)=><div className={`global-project-checklist-line${item.done?" validated":""}`} key={item.id}>
             <small>{String(index+1).padStart(2,"0")}</small>
             <input value={item.label} maxLength={180} placeholder={`Nouvelle ligne ${index+1}`} onChange={event=>setDraft(current=>current.map(line=>line.id===item.id?{...line,label:event.target.value,done:false}:line))}/>
-            <button type="button" disabled={!item.label.trim()} className={item.done?"validated":""} onClick={()=>validateDraftLine(item.id)}>{item.done?"Validée":"Valider"}</button>
-            <button type="button" className="global-project-checklist-remove" aria-label={`Supprimer la ligne ${index+1}`} onClick={()=>removeDraftLine(item.id)}>×</button>
+            <button data-gui-copy="copy0363" type="button" disabled={!item.label.trim()} className={item.done?"validated":""} onClick={()=>validateDraftLine(item.id)}>{item.done?<GuiCopy id="copy0363.0" />:<GuiCopy id="copy0363.1" />}</button>
+            <button data-gui-copy="copy0364" type="button" className="global-project-checklist-remove" aria-label={`Supprimer la ligne ${index+1}`} onClick={()=>removeDraftLine(item.id)}><GuiCopy id="copy0364.0" /></button>
           </div>)}
-          <button type="button" className="global-project-checklist-add" onClick={addDraftLine}>＋ Ajouter une ligne</button>
+          <button data-gui-copy="copy0365" type="button" className="global-project-checklist-add" onClick={addDraftLine}><GuiCopy id="copy0365.0" /></button>
         </div>
-        <footer><button type="button" onClick={cancelChecklist}>Annuler</button><button type="button" className="primary" disabled={!allValidated} onClick={validateChecklist}>Valider la checklist</button></footer>
+        <footer><button data-gui-copy="copy0366" type="button" onClick={cancelChecklist}><GuiCopy id="copy0366.0" /></button><button data-gui-copy="copy0367" type="button" className="primary" disabled={!allValidated} onClick={validateChecklist}><GuiCopy id="copy0367.0" /></button></footer>
       </section>
     </div>}
   </>;
@@ -2705,33 +2668,33 @@ function GlobalProjectDetailModal({
       <section className="modal global-project-detail-modal" role="dialog" aria-modal="true" aria-labelledby="global-project-title" onMouseDown={event=>event.stopPropagation()}>
         <div className="modal-head">
           <div><span>PROJET EURÊKA GROUP · {project.status==="active"?"CONFIRMÉ":project.status==="archived"?"ARCHIVÉ":"EN ATTENTE"}</span><h2 id="global-project-title">{project.title}</h2><p>Créé par {project.creatorName}</p></div>
-          <button type="button" aria-label="Fermer la fiche projet" onClick={onClose}>×</button>
+          <button data-gui-copy="copy0368" type="button" aria-label="Fermer la fiche projet" onClick={onClose}><GuiCopy id="copy0368.0" /></button>
         </div>
         <div className="global-project-mode-bar">
           <nav className="global-project-tabs" aria-label="Informations du projet">{tabs.map(tab=><button type="button" className={activeTab===tab?"active":""} key={tab} onClick={()=>onTabChange(tab)}>{tab}</button>)}</nav>
-          {isGlobalAdmin||project.createdBy===currentUserId?<button type="button" className={`global-project-organization-toggle ${organizationMode?"active":""}`} onClick={()=>setOrganizationMode(value=>!value)}>{organizationMode?"Quitter le mode organisation":"Mode organisation"}</button>:null}
+          {isGlobalAdmin||project.createdBy===currentUserId?<button data-gui-copy="copy0369" type="button" className={`global-project-organization-toggle ${organizationMode?"active":""}`} onClick={()=>setOrganizationMode(value=>!value)}>{organizationMode?<GuiCopy id="copy0369.0" />:<GuiCopy id="copy0369.1" />}</button>:null}
         </div>
         <div className={`global-project-detail-content${activeTab==="Cahier des charges"?" global-project-detail-specification":""}`}>
           {activeTab==="Vue d’ensemble"&&<>
             <section className="project-timeline global-project-overview-timeline" aria-label="Chronologie du projet">
-              <div className="timeline-heading"><div><span>CHRONOLOGIE DU PROJET</span><h3>Jalons et calendrier</h3></div><strong>{project.status==="archived"?"Projet clôturé":globalTimelineHasScheduledEnd?"Prochaine échéance planifiée":"Chronologie à jour"}</strong></div>
+              <div className="timeline-heading"><div><span data-gui-copy="copy0370"><GuiCopy id="copy0370.0" /></span><h3 data-gui-copy="copy0371"><GuiCopy id="copy0371.0" /></h3></div><strong data-gui-copy="copy0372">{project.status==="archived"?<GuiCopy id="copy0372.0" />:globalTimelineHasScheduledEnd?<GuiCopy id="copy0372.1" />:<GuiCopy id="copy0372.2" />}</strong></div>
               <div className="global-project-timeline-scroll" tabIndex={0} role="region" aria-label="Frise chronologique défilante"><div className="timeline-scale" style={{height:130+Math.max(0,timelineLanes.length-1)*46}}>
                 <div className="timeline-arrow"><i style={{width:`${globalTimelineProgress}%`}}></i></div>
-                <div className={`timeline-today ${project.status==="archived"?"closed":""}`} style={{left:`${globalTimelineProgress}%`}}><b>{project.status==="archived"?"Clôturé":"Aujourd’hui"}</b><span>{formatGlobalTimelineDate(project.status==="archived"?globalTimelineEnd:globalToday)}</span></div>
+                <div className={`timeline-today ${project.status==="archived"?"closed":""}`} style={{left:`${globalTimelineProgress}%`}}><b data-gui-copy="copy0373">{project.status==="archived"?<GuiCopy id="copy0373.0" />:<GuiCopy id="copy0373.1" />}</b><span>{formatGlobalTimelineDate(project.status==="archived"?globalTimelineEnd:globalToday)}</span></div>
                 {globalTimelineMilestones.map((milestone,index)=><div className={`timeline-milestone ${globalTimelineProgress>=milestone.position?"passed":""}`} style={{left:`${milestone.position}%`,top:49+timelineMarkerLanes[index]*46}} key={milestone.id} aria-hidden="true"><i>{index+1}</i></div>)}
-                <div className="timeline-bound start"><b>Début</b><span>{formatGlobalTimelineDate(globalTimelineStart)}</span></div>
-                <div className="timeline-bound end"><b>{globalTimelineHasScheduledEnd?"Dernière échéance":"Aujourd’hui"}</b><span>{formatGlobalTimelineDate(globalTimelineEnd)}</span></div>
+                <div className="timeline-bound start"><b data-gui-copy="copy0374"><GuiCopy id="copy0374.0" /></b><span>{formatGlobalTimelineDate(globalTimelineStart)}</span></div>
+                <div className="timeline-bound end"><b data-gui-copy="copy0375">{globalTimelineHasScheduledEnd?<GuiCopy id="copy0375.0" />:<GuiCopy id="copy0375.1" />}</b><span>{formatGlobalTimelineDate(globalTimelineEnd)}</span></div>
               </div></div>
               {globalTimelineMilestones.length>0&&<ol className="global-project-timeline-legend">{globalTimelineMilestones.map((milestone,index)=><li key={milestone.id}><i>{index+1}</i><span><b>{milestone.title}</b><time>{formatGlobalTimelineDate(milestone.date)}</time></span></li>)}</ol>}
-              {!project.milestones.length&&<p className="global-project-timeline-empty">Aucun jalon n’est encore défini. Ajoutez-en un dans la vue d’ensemble pour compléter la frise.</p>}
+              {!project.milestones.length&&<p data-gui-copy="copy0376" className="global-project-timeline-empty"><GuiCopy id="copy0376.0" /></p>}
             </section>
             <div className="global-project-overview-sections">
               <section className="global-project-overview-card global-project-overview-next">
-                <header><div><span>PROCHAINE SÉANCE</span><h3>À votre agenda</h3></div><button type="button" onClick={()=>onTabChange("Suivi")}>Tout le suivi</button></header>
-                {nextProjectSession?<div className="sessions-track global-project-overview-next-track"><article className="next" tabIndex={0} role="button" aria-label={`Ouvrir la prochaine séance ${nextProjectSession.title}`} onClick={()=>setSelectedSessionId(nextProjectSession.id)} onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedSessionId(nextProjectSession.id)}}}><div className="session-index">1</div><span className="session-state">Prochaine séance · {nextProjectSession.participantIds.length} participant{nextProjectSession.participantIds.length===1?"":"s"}</span><h4>{nextProjectSession.title}</h4><small>OBJECTIF DE LA SÉANCE</small><p>{nextProjectSession.objective||"Aucun objectif détaillé."}</p><time>{new Date(nextProjectSession.scheduledAt).toLocaleString("fr-CH",{dateStyle:"medium",timeStyle:"short"})}</time><button type="button" className="session-open" onClick={event=>{event.stopPropagation();setSelectedSessionId(nextProjectSession.id)}}>Ouvrir</button></article></div>:<div className="global-project-overview-empty"><b>Aucune séance planifiée</b><p>La prochaine séance apparaîtra ici après sa planification.</p>{canManage&&<button type="button" onClick={()=>{setSessionType("session");setSessionOpen(true)}}>＋ Planifier une séance</button>}</div>}
+                <header><div><span data-gui-copy="copy0377"><GuiCopy id="copy0377.0" /></span><h3 data-gui-copy="copy0378"><GuiCopy id="copy0378.0" /></h3></div><button data-gui-copy="copy0379" type="button" onClick={()=>onTabChange("Suivi")}><GuiCopy id="copy0379.0" /></button></header>
+                {nextProjectSession?<div className="sessions-track global-project-overview-next-track"><article className="next" tabIndex={0} role="button" aria-label={`Ouvrir la prochaine séance ${nextProjectSession.title}`} onClick={()=>setSelectedSessionId(nextProjectSession.id)} onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedSessionId(nextProjectSession.id)}}}><div data-gui-copy="copy0380" className="session-index"><GuiCopy id="copy0380.0" /></div><span className="session-state">Prochaine séance · {nextProjectSession.participantIds.length} participant{nextProjectSession.participantIds.length===1?"":"s"}</span><h4>{nextProjectSession.title}</h4><small data-gui-copy="copy0381"><GuiCopy id="copy0381.0" /></small><p>{nextProjectSession.objective||"Aucun objectif détaillé."}</p><time>{new Date(nextProjectSession.scheduledAt).toLocaleString("fr-CH",{dateStyle:"medium",timeStyle:"short"})}</time><button data-gui-copy="copy0382" type="button" className="session-open" onClick={event=>{event.stopPropagation();setSelectedSessionId(nextProjectSession.id)}}><GuiCopy id="copy0382.0" /></button></article></div>:<div className="global-project-overview-empty"><b data-gui-copy="copy0383"><GuiCopy id="copy0383.0" /></b><p data-gui-copy="copy0384"><GuiCopy id="copy0384.0" /></p>{canManage&&<button data-gui-copy="copy0385" type="button" onClick={()=>{setSessionType("session");setSessionOpen(true)}}><GuiCopy id="copy0385.0" /></button>}</div>}
               </section>
               <section className="global-project-overview-card global-project-overview-priorities">
-                <header><div><span>À TRAITER EN PRIORITÉ</span><h3>Tâches prioritaires</h3></div><button type="button" onClick={()=>onTabChange("Tâches")}>Toutes les tâches</button></header>
+                <header><div><span data-gui-copy="copy0386"><GuiCopy id="copy0386.0" /></span><h3 data-gui-copy="copy0387"><GuiCopy id="copy0387.0" /></h3></div><button data-gui-copy="copy0388" type="button" onClick={()=>onTabChange("Tâches")}><GuiCopy id="copy0388.0" /></button></header>
                 {priorityTasks.length?<div className="global-project-task-tiles global-project-overview-task-tiles">{priorityTasks.map(task=><article className="global-project-task-tile" key={task.id}>
                   <button type="button" className="global-project-task-open" onClick={()=>setSelectedTaskId(task.id)}>
                     <span className="global-project-task-tile-heading"><i className={`priority ${task.priority}`}>{globalTaskPriorityLabels[task.priority]}</i><i className={task.status}>{globalTaskStatusLabels[task.status]}</i></span>
@@ -2739,18 +2702,18 @@ function GlobalProjectDetailModal({
                     <small className="global-project-task-assignee">{task.assigneeUserId?`Attribuée à ${task.assigneeName||"un participant"}`:"Non attribuée"}</small>
                     <small>{formatDate(task.dueAt)}</small>
                   </button>
-                  {canManage&&!task.assigneeUserId&&task.status!=="done"&&<button type="button" className="global-project-task-claim" disabled={saving} onClick={()=>void onClaimTask(project.id,task.id)}>＋ Prendre cette tâche</button>}
+                  {canManage&&!task.assigneeUserId&&task.status!=="done"&&<button data-gui-copy="copy0389" type="button" className="global-project-task-claim" disabled={saving} onClick={()=>void onClaimTask(project.id,task.id)}><GuiCopy id="copy0389.0" /></button>}
                   <GlobalItemMenu label={task.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"task",id:task.id,sourceProjectId:project.id,label:task.title})} onDelete={()=>void onDeleteTask(project.id,task.id)}/>
-                </article>)}</div>:<p className="global-project-overview-empty">Aucune tâche ouverte dans ce projet.</p>}
+                </article>)}</div>:<p data-gui-copy="copy0390" className="global-project-overview-empty"><GuiCopy id="copy0390.0" /></p>}
               </section>
               <section className="global-project-overview-card global-project-overview-milestones">
-                <header><div><span>ÉTAPES DU PROJET</span><h3>Jalons</h3></div>{canManage&&<button type="button" disabled={project.status==="archived"} onClick={()=>setMilestoneOpen(true)}>＋ Ajouter</button>}</header>
-                {project.milestones.length?<ol>{project.milestones.slice(0,5).map((milestone,index)=><li key={milestone.id} role="button" tabIndex={0} onClick={()=>{if(!canManage)return;const title=window.prompt("Nom du jalon",milestone.title);if(title===null)return;const dueAt=window.prompt("Échéance (AAAA-MM-JJ)",milestone.dueAt||"")??"";if(project.id.startsWith("SIM-GLOBAL-"))return;void fetch(`/api/v1/global-project-milestones/${milestone.id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({title: title.trim(),dueAt:dueAt.trim()||undefined})}).then(response=>{if(response.ok)window.location.reload()})}}><i>{index+1}</i><span><b>{milestone.title}</b><time>{milestone.dueAt?formatDate(milestone.dueAt):"Date à préciser"}</time></span></li>)}</ol>:<p className="global-project-overview-empty">Les jalons enregistrés apparaîtront ici.</p>}
+                <header><div><span data-gui-copy="copy0391"><GuiCopy id="copy0391.0" /></span><h3 data-gui-copy="copy0392"><GuiCopy id="copy0392.0" /></h3></div>{canManage&&<button data-gui-copy="copy0393" type="button" disabled={project.status==="archived"} onClick={()=>setMilestoneOpen(true)}><GuiCopy id="copy0393.0" /></button>}</header>
+                {project.milestones.length?<ol>{project.milestones.slice(0,5).map((milestone,index)=><li key={milestone.id} role="button" tabIndex={0} onClick={()=>{if(!canManage)return;const title=window.prompt("Nom du jalon",milestone.title);if(title===null)return;const dueAt=window.prompt("Échéance (AAAA-MM-JJ)",milestone.dueAt||"")??"";if(project.id.startsWith("SIM-GLOBAL-"))return;void fetch(`/api/v1/global-project-milestones/${milestone.id}`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({title: title.trim(),dueAt:dueAt.trim()||undefined})}).then(response=>{if(response.ok)window.location.reload()})}}><i>{index+1}</i><span><b>{milestone.title}</b><time>{milestone.dueAt?formatDate(milestone.dueAt):"Date à préciser"}</time></span></li>)}</ol>:<p data-gui-copy="copy0394" className="global-project-overview-empty"><GuiCopy id="copy0394.0" /></p>}
                 {project.milestones.length>5&&<small>{project.milestones.length-5} jalon{project.milestones.length-5===1?"":"s"} supplémentaire{project.milestones.length-5===1?"":"s"} sur la frise.</small>}
               </section>
               <section className="global-project-overview-card global-project-overview-participants">
-                <header><div><span>ÉQUIPE DU PROJET</span><h3>Participants · {project.participants.length}</h3></div></header>
-                {project.isExample&&(isGlobalAdmin||project.createdBy===currentUserId)&&<div className="global-project-example-invite"><label>Inviter un participant réel au projet exemple<select value={inviteParticipantId} onChange={event=>setInviteParticipantId(event.target.value)}><option value="">Choisir un compte actif</option>{availableParticipants.map(person=><option key={person.id} value={person.id}>{person.name} · {person.role}</option>)}</select></label><button type="button" disabled={!inviteParticipantId||invitingParticipant} onClick={async()=>{setInvitingParticipant(true);try{if(await onInviteParticipants(project.id,[inviteParticipantId]))setInviteParticipantId("")}finally{setInvitingParticipant(false)}}}>{invitingParticipant?"Invitation…":"Inviter"}</button></div>}
+                <header><div><span data-gui-copy="copy0395"><GuiCopy id="copy0395.0" /></span><h3>Participants · {project.participants.length}</h3></div></header>
+                {project.isExample&&(isGlobalAdmin||project.createdBy===currentUserId)&&<div className="global-project-example-invite"><label data-gui-copy="copy1280"><GuiCopy id="copy1280.0" /><select value={inviteParticipantId} onChange={event=>setInviteParticipantId(event.target.value)}><option value="">Choisir un compte actif</option>{availableParticipants.map(person=><option key={person.id} value={person.id}>{person.name} · {person.role}</option>)}</select></label><button data-gui-copy="copy0396" type="button" disabled={!inviteParticipantId||invitingParticipant} onClick={async()=>{setInvitingParticipant(true);try{if(await onInviteParticipants(project.id,[inviteParticipantId]))setInviteParticipantId("")}finally{setInvitingParticipant(false)}}}>{invitingParticipant?<GuiCopy id="copy0396.0" />:<GuiCopy id="copy0396.1" />}</button></div>}
                 <div className="global-project-participant-list">{project.participants.map(person=>{
                   const permission=project.permissions?.find(item=>item.userId===person.userId);
                   const admin=person.userId===project.createdBy||person.role==="Admin Eurêka";
@@ -2760,19 +2723,19 @@ function GlobalProjectDetailModal({
             </div>
           </>}
           {activeTab==="Cahier des charges"&&<section className="global-project-specification global-project-specification-page">
-            <header><div><span>DOCUMENT DU PROJET · {specificationLocked?"VERROUILLÉ":"MODIFIABLE"}</span><h3>Cahier des charges</h3></div>{canLockSpecification&&<button type="button" disabled={specificationSaving||project.status==="archived"} onClick={()=>void toggleSpecificationLock()}>{specificationLocked?"Déverrouiller":"Verrouiller"}</button>}</header>
-            {specificationLocked&&<p className="global-project-specification-notice">Document verrouillé : vous pouvez le consulter, mais ses champs ne sont pas modifiables.</p>}
+            <header><div><span>DOCUMENT DU PROJET · {specificationLocked?"VERROUILLÉ":"MODIFIABLE"}</span><h3 data-gui-copy="copy0397"><GuiCopy id="copy0397.0" /></h3></div>{canLockSpecification&&<button data-gui-copy="copy0398" type="button" disabled={specificationSaving||project.status==="archived"} onClick={()=>void toggleSpecificationLock()}>{specificationLocked?<GuiCopy id="copy0398.0" />:<GuiCopy id="copy0398.1" />}</button>}</header>
+            {specificationLocked&&<p data-gui-copy="copy0399" className="global-project-specification-notice"><GuiCopy id="copy0399.0" /></p>}
             <div className="global-project-specification-sections">{specificationSections.map(section=><fieldset key={section.title}><legend>{section.title}</legend>{section.fields.map(([key,label])=><label key={key}><span>{label}</span><textarea rows={key==="projectName"||key==="reference"||key==="client"||key==="manager"||key==="createdAt"||key==="version"?2:4} maxLength={12000} value={specification[key]||""} disabled={!canModify||specificationLocked} onChange={event=>setSpecification(current=>({...current,[key]:event.target.value}))}/></label>)}</fieldset>)}</div>
-            {canModify&&!specificationLocked&&<button type="button" className="primary" disabled={specificationSaving||project.status==="archived"} onClick={()=>void saveSpecification()}>{specificationSaving?"Enregistrement…":"Enregistrer le cahier des charges"}</button>}
+            {canModify&&!specificationLocked&&<button data-gui-copy="copy0400" type="button" className="primary" disabled={specificationSaving||project.status==="archived"} onClick={()=>void saveSpecification()}>{specificationSaving?<GuiCopy id="copy0400.0" />:<GuiCopy id="copy0400.1" />}</button>}
           </section>}
           {activeTab==="Apparence du site"&&project.isExample&&<section className="global-project-typography">
-            <header><div><span>PARAMÈTRES GLOBAUX · TOUS LES PROJETS</span><h3>Tailles de police</h3><p>Les changements s’appliquent à l’ensemble du site et sont conservés après actualisation.</p></div></header>
-            {isGlobalAdmin?<div className="global-project-typography-layout"><div className="global-project-typography-settings"><div className="global-project-typography-grid">{Object.entries({title:"Titres",subtitle:"Sous-titres",body:"Textes courants",secondary:"Textes secondaires",button:"Boutons",tab:"Onglets",input:"Champs de saisie",table:"Tableaux",card:"Encadrés et cartes"}).map(([key,label])=><label key={key}><span>{label}<b>{typographyDraft[key as keyof GlobalTypography]} px</b></span><input type="range" min="10" max="48" step="1" value={typographyDraft[key as keyof GlobalTypography]} onChange={event=>setTypographyDraft(current=>({...current,[key]:Number(event.target.value)}))}/></label>)}</div><footer><button type="button" disabled={typographySaving} onClick={()=>void saveTypography(defaultGlobalTypography)}>Réinitialiser par défaut</button><button type="button" className="primary" disabled={typographySaving} onClick={()=>void saveTypography(typographyDraft)}>{typographySaving?"Enregistrement…":"Enregistrer les tailles globales"}</button></footer></div><div className="global-typography-preview" style={{"--eureka-font-title":`${typographyDraft.title}px`,"--eureka-font-subtitle":`${typographyDraft.subtitle}px`,"--eureka-font-body":`${typographyDraft.body}px`,"--eureka-font-secondary":`${typographyDraft.secondary}px`,"--eureka-font-button":`${typographyDraft.button}px`,"--eureka-font-tab":`${typographyDraft.tab}px`,"--eureka-font-input":`${typographyDraft.input}px`,"--eureka-font-table":`${typographyDraft.table}px`,"--eureka-font-card":`${typographyDraft.card}px`} as CSSProperties}><span>APERÇU EN DIRECT</span><h1>Titre principal</h1><h2>Titre de section</h2><h3>Sous-titre de section</h3><h4>Sous-titre de carte</h4><h5>Petit titre</h5><h6>Titre secondaire</h6><p>Voici un texte courant avec une taille secondaire et un exemple de description complète.</p><small>Texte secondaire · 16 décembre 2026</small><nav><button type="button" className="active">Onglet actif</button><button type="button">Onglet</button></nav><label>Champ de saisie<input value="Texte d’exemple" readOnly/></label><article><strong>Carte de prévisualisation</strong><p>Le texte et tous les niveaux de titres suivent les paramètres sélectionnés.</p><button type="button">Bouton d’action</button></article><table><thead><tr><th>Élément</th><th>État</th></tr></thead><tbody><tr><td>Document</td><td>À jour</td></tr></tbody></table></div></div>:<p className="global-project-specification-notice">Seul un administrateur Eurêka peut modifier les tailles de police globales.</p>}
+            <header><div><span data-gui-copy="copy0401"><GuiCopy id="copy0401.0" /></span><h3 data-gui-copy="copy0402"><GuiCopy id="copy0402.0" /></h3><p data-gui-copy="copy0403"><GuiCopy id="copy0403.0" /></p></div></header>
+            {isGlobalAdmin?<div className="global-project-typography-layout"><div className="global-project-typography-settings"><div className="global-project-typography-grid">{Object.entries({title:"Titres",subtitle:"Sous-titres",body:"Textes courants",secondary:"Textes secondaires",button:"Boutons",tab:"Onglets",input:"Champs de saisie",table:"Tableaux",card:"Encadrés et cartes"}).map(([key,label])=><label key={key}><span>{label}<b>{typographyDraft[key as keyof GlobalTypography]} px</b></span><input type="range" min="10" max="48" step="1" value={typographyDraft[key as keyof GlobalTypography]} onChange={event=>setTypographyDraft(current=>({...current,[key]:Number(event.target.value)}))}/></label>)}</div><footer><button data-gui-copy="copy0404" type="button" disabled={typographySaving} onClick={()=>void saveTypography(defaultGlobalTypography)}><GuiCopy id="copy0404.0" /></button><button data-gui-copy="copy0405" type="button" className="primary" disabled={typographySaving} onClick={()=>void saveTypography(typographyDraft)}>{typographySaving?<GuiCopy id="copy0405.0" />:<GuiCopy id="copy0405.1" />}</button></footer></div><div className="global-typography-preview" style={{"--eureka-font-title":`${typographyDraft.title}px`,"--eureka-font-subtitle":`${typographyDraft.subtitle}px`,"--eureka-font-body":`${typographyDraft.body}px`,"--eureka-font-secondary":`${typographyDraft.secondary}px`,"--eureka-font-button":`${typographyDraft.button}px`,"--eureka-font-tab":`${typographyDraft.tab}px`,"--eureka-font-input":`${typographyDraft.input}px`,"--eureka-font-table":`${typographyDraft.table}px`,"--eureka-font-card":`${typographyDraft.card}px`} as CSSProperties}><span data-gui-copy="copy0406"><GuiCopy id="copy0406.0" /></span><h1 data-gui-copy="copy0407"><GuiCopy id="copy0407.0" /></h1><h2 data-gui-copy="copy0408"><GuiCopy id="copy0408.0" /></h2><h3 data-gui-copy="copy0409"><GuiCopy id="copy0409.0" /></h3><h4 data-gui-copy="copy0410"><GuiCopy id="copy0410.0" /></h4><h5 data-gui-copy="copy0411"><GuiCopy id="copy0411.0" /></h5><h6 data-gui-copy="copy0412"><GuiCopy id="copy0412.0" /></h6><p data-gui-copy="copy0413"><GuiCopy id="copy0413.0" /></p><small data-gui-copy="copy0414"><GuiCopy id="copy0414.0" /></small><nav><button data-gui-copy="copy0415" type="button" className="active"><GuiCopy id="copy0415.0" /></button><button data-gui-copy="copy0416" type="button"><GuiCopy id="copy0416.0" /></button></nav><label data-gui-copy="copy1281"><GuiCopy id="copy1281.0" /><input value="Texte d’exemple" readOnly/></label><article><strong data-gui-copy="copy0417"><GuiCopy id="copy0417.0" /></strong><p data-gui-copy="copy0418"><GuiCopy id="copy0418.0" /></p><button data-gui-copy="copy0419" type="button"><GuiCopy id="copy0419.0" /></button></article><table><thead><tr><th data-gui-copy="copy0420"><GuiCopy id="copy0420.0" /></th><th data-gui-copy="copy0421"><GuiCopy id="copy0421.0" /></th></tr></thead><tbody><tr><td data-gui-copy="copy0422"><GuiCopy id="copy0422.0" /></td><td data-gui-copy="copy0423"><GuiCopy id="copy0423.0" /></td></tr></tbody></table></div></div>:<p data-gui-copy="copy0424" className="global-project-specification-notice"><GuiCopy id="copy0424.0" /></p>}
           </section>}
           {activeTab==="Tâches"&&<section className="global-project-tasks-panel">
-            <header><div><span>ORGANISATION DU PROJET</span><h3>Tâches · Volets</h3></div>{canManage&&!selectedSubject&&<button type="button" onClick={()=>setSubjectOpen(true)}>＋ Ajouter un volet</button>}</header>
+            <header><div><span data-gui-copy="copy0425"><GuiCopy id="copy0425.0" /></span><h3 data-gui-copy="copy0426"><GuiCopy id="copy0426.0" /></h3></div>{canManage&&!selectedSubject&&<button data-gui-copy="copy0427" type="button" onClick={()=>setSubjectOpen(true)}><GuiCopy id="copy0427.0" /></button>}</header>
             {selectedSubject?<section className="global-project-task-subject-detail">
-              <header><button type="button" className="global-project-task-back" onClick={()=>setSelectedSubjectName(null)}>← Tous les volets</button><div><h4>{selectedSubject.name}</h4><small>{selectedSubjectTasks.length} tâche{selectedSubjectTasks.length===1?"":"s"}</small></div>{canManage&&<button type="button" className="global-project-task-add" onClick={openNewTask}>＋ Ajouter une tâche</button>}</header>
+              <header><button data-gui-copy="copy0428" type="button" className="global-project-task-back" onClick={()=>setSelectedSubjectName(null)}><GuiCopy id="copy0428.0" /></button><div><h4>{selectedSubject.name}</h4><small>{selectedSubjectTasks.length} tâche{selectedSubjectTasks.length===1?"":"s"}</small></div>{canManage&&<button data-gui-copy="copy0429" type="button" className="global-project-task-add" onClick={openNewTask}><GuiCopy id="copy0429.0" /></button>}</header>
               <div className="global-project-state-filters" aria-label="Filtrer les tâches du projet">{(["Tous","À traiter","En cours","Traités"] as const).map(option=><button type="button" className={taskFilter===option?"active":""} key={option} onClick={()=>setTaskFilter(option)}>{option}</button>)}</div>
               {selectedSubjectTasks.length?<div className="global-project-task-tiles">{selectedSubjectTasks.map(task=><article className="global-project-task-tile" key={task.id}>
                   <button type="button" className="global-project-task-open" onClick={()=>setSelectedTaskId(task.id)}>
@@ -2782,60 +2745,60 @@ function GlobalProjectDetailModal({
                     <small className="global-project-task-assignee">{task.assigneeUserId?`Attribuée à ${task.assigneeName||"un participant"}`:"Non attribuée"}</small>
                     <small>{formatDate(task.dueAt)}</small>
                     {task.documents.length>0&&<small>▤ {task.documents.length} document{task.documents.length===1?"":"s"} · {task.activity.length} activité{task.activity.length===1?"":"s"}</small>}
-                    <span className="global-project-task-tile-open">Voir le détail　›</span>
+                    <span data-gui-copy="copy0430" className="global-project-task-tile-open"><GuiCopy id="copy0430.0" /></span>
                   </button>
-                  {canManage&&!task.assigneeUserId&&task.status!=="done"&&<button type="button" className="global-project-task-claim" disabled={saving} onClick={()=>void onClaimTask(project.id,task.id)}>＋ Prendre cette tâche</button>}
+                  {canManage&&!task.assigneeUserId&&task.status!=="done"&&<button data-gui-copy="copy0431" type="button" className="global-project-task-claim" disabled={saving} onClick={()=>void onClaimTask(project.id,task.id)}><GuiCopy id="copy0431.0" /></button>}
                   <GlobalItemMenu label={task.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"task",id:task.id,sourceProjectId:project.id,label:task.title})} onDelete={()=>void onDeleteTask(project.id,task.id)}/>
-                </article>)}</div>:<div className="global-project-empty"><b>Aucune tâche dans cet état</b><p>{taskFilter==="Tous"?"Ajoutez une tâche pour commencer à organiser ce volet.":"Modifiez le filtre pour afficher les autres tâches."}</p>{canManage&&taskFilter==="Tous"&&<button type="button" onClick={openNewTask}>＋ Ajouter une tâche</button>}</div>}
+                </article>)}</div>:<div className="global-project-empty"><b data-gui-copy="copy0432"><GuiCopy id="copy0432.0" /></b><p data-gui-copy="copy0433">{taskFilter==="Tous"?<GuiCopy id="copy0433.0" />:<GuiCopy id="copy0433.1" />}</p>{canManage&&taskFilter==="Tous"&&<button data-gui-copy="copy0434" type="button" onClick={openNewTask}><GuiCopy id="copy0434.0" /></button>}</div>}
             </section>:taskSubjects.length?<div className="global-project-task-subject-grid">{taskSubjects.map(subject=>{
               const subjectTasks=project.tasks.filter(task=>getTaskSubject(task).toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr"));
               return <article className="global-project-task-subject-card" key={subject.id}>
-                <button type="button" className="global-project-task-subject-open" aria-label={`Ouvrir le volet ${subject.name}, ${subjectTasks.length} tâche${subjectTasks.length===1?"":"s"}`} onClick={()=>{setTaskFilter("Tous");setSelectedSubjectName(subject.name)}}><span>VOLET DU PROJET</span><strong>{subject.name}</strong><small>{subjectTasks.length} tâche{subjectTasks.length===1?"":"s"}</small><em>Voir les tâches　›</em></button>
+                <button type="button" className="global-project-task-subject-open" aria-label={`Ouvrir le volet ${subject.name}, ${subjectTasks.length} tâche${subjectTasks.length===1?"":"s"}`} onClick={()=>{setTaskFilter("Tous");setSelectedSubjectName(subject.name)}}><span data-gui-copy="copy0435"><GuiCopy id="copy0435.0" /></span><strong>{subject.name}</strong><small>{subjectTasks.length} tâche{subjectTasks.length===1?"":"s"}</small><em data-gui-copy="copy0436"><GuiCopy id="copy0436.0" /></em></button>
                 <GlobalItemMenu label={subject.name} canMove={canMove} canDelete={canDelete} deleteConfirmation={`Supprimer le volet « ${subject.name} » et ses ${subjectTasks.length} tâche${subjectTasks.length===1?"":"s"}, ainsi que leurs documents ? Cette action est irréversible.`} onMove={()=>setMoveRequest({kind:"subject",id:subject.id,sourceProjectId:project.id,label:subject.name})} onDelete={()=>void onDeleteTaskSubject(project.id,subject.id)}/>
               </article>;
-            })}</div>:<div className="global-project-empty"><b>Aucun volet</b><p>Ajoutez un volet pour organiser les tâches du projet.</p></div>}
+            })}</div>:<div className="global-project-empty"><b data-gui-copy="copy0437"><GuiCopy id="copy0437.0" /></b><p data-gui-copy="copy0438"><GuiCopy id="copy0438.0" /></p></div>}
           </section>}
           {activeTab==="Bloc Note"&&<section className="global-project-notes-panel">
-            <header><div><span>IDÉES ET POINTS À ABORDER</span><h3>Bloc Note</h3></div>{canManage&&<button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button>}</header>
+            <header><div><span data-gui-copy="copy0439"><GuiCopy id="copy0439.0" /></span><h3 data-gui-copy="copy0440"><GuiCopy id="copy0440.0" /></h3></div>{canManage&&<button data-gui-copy="copy0441" type="button" onClick={()=>setNoteOpen(true)}><GuiCopy id="copy0441.0" /></button>}</header>
             <div className="global-project-state-filters" aria-label="Filtrer les notes du projet">{(["Tous","À traiter","En cours","Traités"] as const).map(option=><button type="button" className={noteFilter===option?"active":""} key={option} onClick={()=>setNoteFilter(option)}>{option}</button>)}</div>
-            {project.notes?.filter(note=>noteFilter==="Tous"||(noteFilter==="À traiter"&&note.status==="todo")||(noteFilter==="En cours"&&note.status==="in_progress")||(noteFilter==="Traités"&&note.status==="treated")).length?<div className="global-project-note-grid">{project.notes.filter(note=>noteFilter==="Tous"||(noteFilter==="À traiter"&&note.status==="todo")||(noteFilter==="En cours"&&note.status==="in_progress")||(noteFilter==="Traités"&&note.status==="treated")).map(note=><article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={project.title}/><label>État<select value={note.status||"todo"} disabled={!canModify} onChange={event=>void onUpdateNote(project.id,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"note",id:note.id,sourceProjectId:project.id,label:note.title})} onDelete={()=>void onDeleteNote(project.id,note.id)}/></article>)}</div>:<div className="global-project-empty"><b>Aucune note dans cet état</b><p>Ajoutez une idée ou modifiez le filtre.</p>{canManage&&<button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button>}</div>}
+            {project.notes?.filter(note=>noteFilter==="Tous"||(noteFilter==="À traiter"&&note.status==="todo")||(noteFilter==="En cours"&&note.status==="in_progress")||(noteFilter==="Traités"&&note.status==="treated")).length?<div className="global-project-note-grid">{project.notes.filter(note=>noteFilter==="Tous"||(noteFilter==="À traiter"&&note.status==="todo")||(noteFilter==="En cours"&&note.status==="in_progress")||(noteFilter==="Traités"&&note.status==="treated")).map(note=><article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={project.title}/><label data-gui-copy="copy1282"><GuiCopy id="copy1282.0" /><select value={note.status||"todo"} disabled={!canModify} onChange={event=>void onUpdateNote(project.id,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"note",id:note.id,sourceProjectId:project.id,label:note.title})} onDelete={()=>void onDeleteNote(project.id,note.id)}/></article>)}</div>:<div className="global-project-empty"><b data-gui-copy="copy0442"><GuiCopy id="copy0442.0" /></b><p data-gui-copy="copy0443"><GuiCopy id="copy0443.0" /></p>{canManage&&<button data-gui-copy="copy0444" type="button" onClick={()=>setNoteOpen(true)}><GuiCopy id="copy0444.0" /></button>}</div>}
           </section>}
           {activeTab==="Documents"&&<GlobalProjectDocumentsExplorer project={project} canImport={canImport} canExport={canExport} canMove={canMove} canDelete={canDelete} canModify={canModify} onCreateFolder={onCreateFolder} onRenameFolder={onRenameFolder} onDeleteFolder={onDeleteFolder} onUploadDocument={onUploadDocument} onRequestMove={setMoveRequest} onDeleteDocument={onDeleteDocument}/>}
           {activeTab==="Boîte à outils"&&<GlobalProjectToolbox project={project} projectId={project.id} currentUserId={currentUserId} tabs={tabs} canManage={canManage} canModify={canModify} canMove={canMove} canDelete={canDelete} onCreateNote={onCreateNote} onUpdateNote={onUpdateNote} onDeleteNote={onDeleteNote} onMoveNote={onMoveNote}/>}
           {activeTab!=="Boîte à outils"&&<GlobalProjectChecklist projectId={project.id} location={activeTab} tabs={tabs} activeTabOnly/>}
           {activeTab==="Suivi"&&<section className="global-project-tracking-panel">
-            {project.id===localDemoGlobalProjectId&&<p className="global-project-demo-note">Exemples du mode édition : séances, jalons, participants et heures de démonstration. Ces données ne sont pas enregistrées dans le projet réel.</p>}
+            {project.id===localDemoGlobalProjectId&&<p data-gui-copy="copy0445" className="global-project-demo-note"><GuiCopy id="copy0445.0" /></p>}
             <section className="sessions-wheel global-project-sessions-wheel" aria-label="Historique et prochaines séances">
-              <div className="sessions-head"><div><span>SUIVI DES SÉANCES</span><h3>Historique et séances à venir</h3></div><div><button type="button" onClick={()=>moveSessionCarousel(-1)} aria-label="Voir les séances précédentes">‹</button><button type="button" onClick={()=>moveSessionCarousel(1)} aria-label="Voir les séances suivantes">›</button></div></div>
-              {canManage&&<div className="global-project-session-actions"><button type="button" onClick={()=>{setSessionType("session");setSessionParticipantIds([]);setSessionFeedback("");setSessionOpen(true)}}>＋ Nouvelle séance</button><button type="button" onClick={()=>{setSessionType("milestone");setSessionParticipantIds([]);setSessionFeedback("");setSessionOpen(true)}}>＋ Nouveau jalon</button></div>}
+              <div className="sessions-head"><div><span data-gui-copy="copy0446"><GuiCopy id="copy0446.0" /></span><h3 data-gui-copy="copy0447"><GuiCopy id="copy0447.0" /></h3></div><div><button data-gui-copy="copy0448" type="button" onClick={()=>moveSessionCarousel(-1)} aria-label="Voir les séances précédentes"><GuiCopy id="copy0448.0" /></button><button data-gui-copy="copy0449" type="button" onClick={()=>moveSessionCarousel(1)} aria-label="Voir les séances suivantes"><GuiCopy id="copy0449.0" /></button></div></div>
+              {canManage&&<div className="global-project-session-actions"><button data-gui-copy="copy0450" type="button" onClick={()=>{setSessionType("session");setSessionParticipantIds([]);setSessionFeedback("");setSessionOpen(true)}}><GuiCopy id="copy0450.0" /></button><button data-gui-copy="copy0451" type="button" onClick={()=>{setSessionType("milestone");setSessionParticipantIds([]);setSessionFeedback("");setSessionOpen(true)}}><GuiCopy id="copy0451.0" /></button></div>}
               {(project.sessions||[]).length?<div className="sessions-track" ref={sessionTrackRef}>{[...(project.sessions||[])].sort((a,b)=>a.scheduledAt.localeCompare(b.scheduledAt)).map((session,index)=>{
                 const date=new Date(session.scheduledAt);
                 const isNext=nextProjectSession?.id===session.id;
                 const isPast=session.status==="held"||session.status==="cancelled"||date.getTime()<projectNow;
                 const state=session.status==="cancelled"?"Annulée":session.status==="held"?"Terminée":isNext?"Prochaine séance":isPast?"Passée":"À venir";
                 return <article ref={isNext?nextSessionCardRef:undefined} tabIndex={0} role="button" aria-label={`Ouvrir ${session.sessionType==="milestone"?"le jalon":"la séance"} ${session.title}`} key={session.id} className={`${isNext?"next":isPast?"past":"future"} ${session.sessionType==="milestone"?"mandatory":""}`} onClick={()=>setSelectedSessionId(session.id)} onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();setSelectedSessionId(session.id)}}}>
-                  <div className="session-index">{index+1}</div><span className="session-state">{session.sessionType==="milestone"?"Jalon · ":""}{state}</span><h4>{session.title}</h4><small>{session.sessionType==="milestone"?"JALON DU PROJET":"OBJECTIF DE LA SÉANCE"}</small><p>{session.objective||"Aucun objectif détaillé."}</p><time>{Number.isNaN(date.getTime())?"Date à préciser":date.toLocaleDateString("fr-CH",{day:"2-digit",month:"short",year:"numeric"})}</time>{session.sessionType==="milestone"&&<b>JALON DU PROJET</b>}<button type="button" className="session-open" onClick={event=>{event.stopPropagation();setSelectedSessionId(session.id)}}>Ouvrir</button>
+                  <div className="session-index">{index+1}</div><span className="session-state">{session.sessionType==="milestone"?"Jalon · ":""}{state}</span><h4>{session.title}</h4><small data-gui-copy="copy0452">{session.sessionType==="milestone"?<GuiCopy id="copy0452.0" />:<GuiCopy id="copy0452.1" />}</small><p>{session.objective||"Aucun objectif détaillé."}</p><time>{Number.isNaN(date.getTime())?"Date à préciser":date.toLocaleDateString("fr-CH",{day:"2-digit",month:"short",year:"numeric"})}</time>{session.sessionType==="milestone"&&<b data-gui-copy="copy0453"><GuiCopy id="copy0453.0" /></b>}<button data-gui-copy="copy0454" type="button" className="session-open" onClick={event=>{event.stopPropagation();setSelectedSessionId(session.id)}}><GuiCopy id="copy0454.0" /></button>
                 </article>;
-              })}</div>:<div className="global-project-empty"><b>Aucune séance enregistrée</b><p>Planifiez une séance pour démarrer le suivi du projet.</p>{canManage&&<button type="button" onClick={()=>{setSessionType("session");setSessionOpen(true)}}>＋ Nouvelle séance</button>}</div>}
-              <div className="sessions-legend"><span><i/>Historique</span><span><i/>Prochaine séance</span><span><i/>À venir</span></div>
+              })}</div>:<div className="global-project-empty"><b data-gui-copy="copy0455"><GuiCopy id="copy0455.0" /></b><p data-gui-copy="copy0456"><GuiCopy id="copy0456.0" /></p>{canManage&&<button data-gui-copy="copy0457" type="button" onClick={()=>{setSessionType("session");setSessionOpen(true)}}><GuiCopy id="copy0457.0" /></button>}</div>}
+              <div className="sessions-legend"><span data-gui-copy="copy1283"><i/><GuiCopy id="copy1283.0" /></span><span data-gui-copy="copy1284"><i/><GuiCopy id="copy1284.0" /></span><span data-gui-copy="copy1285"><i/><GuiCopy id="copy1285.0" /></span></div>
             </section>
             <GlobalProjectTimeTracking project={project} canTrack={canManage} isDemo={project.id===localDemoGlobalProjectId} onCreate={onCreateTimeEntry} now={projectNow}/>
           </section>}
         </div>
-        {project.status==="pending"&&project.myStatus==="pending"&&<footer className="global-project-join"><p>Consultez le résumé et les participants, puis confirmez votre participation pour démarrer le projet.</p><button type="button" className="primary" onClick={()=>void onAccept()}>Prendre part au projet</button></footer>}
+        {project.status==="pending"&&project.myStatus==="pending"&&<footer className="global-project-join"><p data-gui-copy="copy0458"><GuiCopy id="copy0458.0" /></p><button data-gui-copy="copy0459" type="button" className="primary" onClick={()=>void onAccept()}><GuiCopy id="copy0459.0" /></button></footer>}
       </section>
     </div>
     {participantsOpen&&selectedParticipantId&&(()=>{const person=project.participants.find(item=>item.userId===selectedParticipantId);if(!person)return null;const permission=project.permissions?.find(item=>item.userId===person.userId);const participantTasks=project.tasks.filter(task=>isParticipantTask(task,person.userId));return <div className="global-project-submodal-backdrop" onMouseDown={()=>setParticipantsOpen(false)}><section className="global-project-submodal" role="dialog" aria-modal="true" aria-labelledby="global-project-participants-title" onMouseDown={event=>event.stopPropagation()}>
-      <header><div><span>ÉQUIPE DU PROJET</span><h3 id="global-project-participants-title">{person.name}</h3></div><button type="button" aria-label="Fermer les participants" onClick={()=>setParticipantsOpen(false)}>×</button></header>
-      <div className="participant-management"><h4>Droits du participant</h4>
-        {(isGlobalAdmin||project.createdBy===currentUserId)&&person.userId!==project.createdBy?<div className="global-project-permissions"><label><input type="checkbox" checked={permission?.canImport||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,event.target.checked,permission?.canExport||false,permission?.canMove||false,permission?.canDelete||false,permission?.canModify||false)}/>Importer</label><label><input type="checkbox" checked={permission?.canExport||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,event.target.checked,permission?.canMove||false,permission?.canDelete||false,permission?.canModify||false)}/>Exporter</label><label><input type="checkbox" checked={permission?.canMove||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,event.target.checked,permission?.canDelete||false,permission?.canModify||false)}/>Déplacer</label><label><input type="checkbox" checked={permission?.canDelete||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,permission?.canMove||false,event.target.checked,permission?.canModify||false)}/>Supprimer</label><label><input type="checkbox" checked={permission?.canModify||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,permission?.canMove||false,permission?.canDelete||false,event.target.checked)}/>Modifier</label></div>:<p>{person.userId===project.createdBy?"Créateur — tous les droits":"Gestion réservée au créateur du projet ou à un administrateur Eurêka."}</p>}
-        <h4>Tâches attribuées ou passées en cours</h4>{participantTasks.length?<ul>{participantTasks.map(task=><li key={task.id}><b>{task.title}</b><small>{task.subject} · {globalTaskStatusLabels[task.status]}</small></li>)}</ul>:<p>Aucune tâche attribuée ou passée en cours.</p>}
+      <header><div><span data-gui-copy="copy0460"><GuiCopy id="copy0460.0" /></span><h3 id="global-project-participants-title">{person.name}</h3></div><button data-gui-copy="copy0461" type="button" aria-label="Fermer les participants" onClick={()=>setParticipantsOpen(false)}><GuiCopy id="copy0461.0" /></button></header>
+      <div className="participant-management"><h4 data-gui-copy="copy0462"><GuiCopy id="copy0462.0" /></h4>
+        {(isGlobalAdmin||project.createdBy===currentUserId)&&person.userId!==project.createdBy?<div className="global-project-permissions"><label data-gui-copy="copy1286"><input type="checkbox" checked={permission?.canImport||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,event.target.checked,permission?.canExport||false,permission?.canMove||false,permission?.canDelete||false,permission?.canModify||false)}/><GuiCopy id="copy1286.0" /></label><label data-gui-copy="copy1287"><input type="checkbox" checked={permission?.canExport||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,event.target.checked,permission?.canMove||false,permission?.canDelete||false,permission?.canModify||false)}/><GuiCopy id="copy1287.0" /></label><label data-gui-copy="copy1288"><input type="checkbox" checked={permission?.canMove||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,event.target.checked,permission?.canDelete||false,permission?.canModify||false)}/><GuiCopy id="copy1288.0" /></label><label data-gui-copy="copy1289"><input type="checkbox" checked={permission?.canDelete||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,permission?.canMove||false,event.target.checked,permission?.canModify||false)}/><GuiCopy id="copy1289.0" /></label><label data-gui-copy="copy1290"><input type="checkbox" checked={permission?.canModify||false} onChange={event=>void onUpdatePermissions(project.id,person.userId,permission?.canImport||false,permission?.canExport||false,permission?.canMove||false,permission?.canDelete||false,event.target.checked)}/><GuiCopy id="copy1290.0" /></label></div>:<p data-gui-copy="copy0463">{person.userId===project.createdBy?<GuiCopy id="copy0463.0" />:<GuiCopy id="copy0463.1" />}</p>}
+        <h4 data-gui-copy="copy0464"><GuiCopy id="copy0464.0" /></h4>{participantTasks.length?<ul>{participantTasks.map(task=><li key={task.id}><b>{task.title}</b><small>{task.subject} · {globalTaskStatusLabels[task.status]}</small></li>)}</ul>:<p data-gui-copy="copy0465"><GuiCopy id="copy0465.0" /></p>}
       </div>
     </section></div>;})()}
-    {milestoneOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setMilestoneOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-milestone-title" onSubmit={event=>{event.preventDefault();void saveMilestone()}} onMouseDown={event=>event.stopPropagation()}><header><div><span>ORGANISATION DU PROJET</span><h3 id="global-project-milestone-title">Ajouter un jalon</h3></div><button type="button" aria-label="Fermer" onClick={()=>setMilestoneOpen(false)}>×</button></header><label>Nom du jalon<input autoFocus required maxLength={160} value={milestoneTitle} onChange={event=>setMilestoneTitle(event.target.value)} placeholder="Ex. Validation du cahier des charges"/></label><label>Échéance<input type="date" value={milestoneDueAt} onChange={event=>setMilestoneDueAt(event.target.value)}/></label><footer><button type="button" disabled={saving} onClick={()=>setMilestoneOpen(false)}>Annuler</button><button type="submit" className="primary" disabled={saving||!milestoneTitle.trim()}>{saving?"Ajout…":"Ajouter le jalon"}</button></footer></form></div>}
-    {noteOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setNoteOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-note-title" onSubmit={event=>{event.preventDefault();void saveProjectNote()}} onMouseDown={event=>event.stopPropagation()}><header><div><span>BLOC NOTE DU PROJET</span><h3 id="global-project-note-title">Ajouter une note</h3></div><button type="button" aria-label="Fermer" onClick={()=>setNoteOpen(false)}>×</button></header><label>Titre<input autoFocus required maxLength={160} value={noteTitle} onChange={event=>setNoteTitle(event.target.value)} placeholder="Ex. Idée pour la prochaine séance"/></label><label>Sujet<input required maxLength={120} value={noteSubject} onChange={event=>setNoteSubject(event.target.value)} placeholder="Ex. Parcours utilisateur"/></label><label>Description<textarea required maxLength={8000} rows={6} value={noteDescription} onChange={event=>setNoteDescription(event.target.value)} placeholder="Décrivez librement l’idée ou le point à discuter."/></label><footer><button type="button" disabled={saving} onClick={()=>setNoteOpen(false)}>Annuler</button><button type="submit" className="primary" disabled={saving||!noteTitle.trim()||!noteSubject.trim()||!noteDescription.trim()}>{saving?"Publication…":"Publier la note"}</button></footer></form></div>}
-    {subjectOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setSubjectOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-subject-title" onSubmit={event=>{event.preventDefault();void saveTaskSubject()}} onMouseDown={event=>event.stopPropagation()}><header><div><span>ORGANISATION DU PROJET</span><h3 id="global-project-subject-title">Ajouter un volet</h3></div><button type="button" aria-label="Fermer" onClick={()=>setSubjectOpen(false)}>×</button></header><label>Nom du volet<input autoFocus required maxLength={120} value={newSubjectName} onChange={event=>setNewSubjectName(event.target.value)} placeholder="Ex. Marketing"/></label><footer><button type="button" disabled={saving} onClick={()=>setSubjectOpen(false)}>Annuler</button><button type="submit" className="primary" disabled={saving||!newSubjectName.trim()}>{saving?"Ajout…":"Ajouter le volet"}</button></footer></form></div>}
-    {taskOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setTaskOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-task-title" onSubmit={event=>{event.preventDefault();void saveTask()}} onMouseDown={event=>event.stopPropagation()}><header><div><span>ORGANISATION DU PROJET</span><h3 id="global-project-task-title">Ajouter une tâche</h3></div><button type="button" aria-label="Fermer" onClick={()=>setTaskOpen(false)}>×</button>    </header><label>Titre<input autoFocus required maxLength={160} value={taskTitle} onChange={event=>setTaskTitle(event.target.value)} placeholder="Ex. Préparer les premières maquettes"/></label><label>Volet<select required value={taskSubject} onChange={event=>setTaskSubject(event.target.value)}><option value="">Choisir un volet</option>{taskSubjects.map(subject=><option key={subject.id} value={subject.name}>{subject.name}</option>)}</select></label><label>Description<textarea maxLength={2000} rows={3} value={taskDescription} onChange={event=>setTaskDescription(event.target.value)} placeholder="Précisez le résultat attendu."/></label><label>Priorité<select value={taskPriority} onChange={event=>setTaskPriority(event.target.value as GlobalProjectTaskPriority)}>{Object.entries(globalTaskPriorityLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label>Échéance<input type="date" value={taskDueAt} onChange={event=>setTaskDueAt(event.target.value)}/></label><label>Responsable<select value={taskAssigneeId} onChange={event=>setTaskAssigneeId(event.target.value)}><option value="">Libre — un participant pourra la prendre</option>{acceptedParticipants.map(person=><option key={person.userId} value={person.userId}>{person.name}</option>)}</select></label><footer><button type="button" disabled={saving} onClick={()=>setTaskOpen(false)}>Annuler</button><button type="submit" className="primary" disabled={saving||!taskTitle.trim()||!taskSubject}>{saving?"Ajout…":"Ajouter la tâche"}</button></footer></form></div>}
+    {milestoneOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setMilestoneOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-milestone-title" onSubmit={event=>{event.preventDefault();void saveMilestone()}} onMouseDown={event=>event.stopPropagation()}><header><div><span data-gui-copy="copy0466"><GuiCopy id="copy0466.0" /></span><h3 data-gui-copy="copy0467" id="global-project-milestone-title"><GuiCopy id="copy0467.0" /></h3></div><button data-gui-copy="copy0468" type="button" aria-label="Fermer" onClick={()=>setMilestoneOpen(false)}><GuiCopy id="copy0468.0" /></button></header><label data-gui-copy="copy1291"><GuiCopy id="copy1291.0" /><input autoFocus required maxLength={160} value={milestoneTitle} onChange={event=>setMilestoneTitle(event.target.value)} placeholder="Ex. Validation du cahier des charges"/></label><label data-gui-copy="copy1292"><GuiCopy id="copy1292.0" /><input type="date" value={milestoneDueAt} onChange={event=>setMilestoneDueAt(event.target.value)}/></label><footer><button data-gui-copy="copy0469" type="button" disabled={saving} onClick={()=>setMilestoneOpen(false)}><GuiCopy id="copy0469.0" /></button><button data-gui-copy="copy0470" type="submit" className="primary" disabled={saving||!milestoneTitle.trim()}>{saving?<GuiCopy id="copy0470.0" />:<GuiCopy id="copy0470.1" />}</button></footer></form></div>}
+    {noteOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setNoteOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-note-title" onSubmit={event=>{event.preventDefault();void saveProjectNote()}} onMouseDown={event=>event.stopPropagation()}><header><div><span data-gui-copy="copy0471"><GuiCopy id="copy0471.0" /></span><h3 data-gui-copy="copy0472" id="global-project-note-title"><GuiCopy id="copy0472.0" /></h3></div><button data-gui-copy="copy0473" type="button" aria-label="Fermer" onClick={()=>setNoteOpen(false)}><GuiCopy id="copy0473.0" /></button></header><label data-gui-copy="copy1293"><GuiCopy id="copy1293.0" /><input autoFocus required maxLength={160} value={noteTitle} onChange={event=>setNoteTitle(event.target.value)} placeholder="Ex. Idée pour la prochaine séance"/></label><label data-gui-copy="copy1294"><GuiCopy id="copy1294.0" /><input required maxLength={120} value={noteSubject} onChange={event=>setNoteSubject(event.target.value)} placeholder="Ex. Parcours utilisateur"/></label><label data-gui-copy="copy1295"><GuiCopy id="copy1295.0" /><textarea required maxLength={8000} rows={6} value={noteDescription} onChange={event=>setNoteDescription(event.target.value)} placeholder="Décrivez librement l’idée ou le point à discuter."/></label><footer><button data-gui-copy="copy0474" type="button" disabled={saving} onClick={()=>setNoteOpen(false)}><GuiCopy id="copy0474.0" /></button><button data-gui-copy="copy0475" type="submit" className="primary" disabled={saving||!noteTitle.trim()||!noteSubject.trim()||!noteDescription.trim()}>{saving?<GuiCopy id="copy0475.0" />:<GuiCopy id="copy0475.1" />}</button></footer></form></div>}
+    {subjectOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setSubjectOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-subject-title" onSubmit={event=>{event.preventDefault();void saveTaskSubject()}} onMouseDown={event=>event.stopPropagation()}><header><div><span data-gui-copy="copy0476"><GuiCopy id="copy0476.0" /></span><h3 data-gui-copy="copy0477" id="global-project-subject-title"><GuiCopy id="copy0477.0" /></h3></div><button data-gui-copy="copy0478" type="button" aria-label="Fermer" onClick={()=>setSubjectOpen(false)}><GuiCopy id="copy0478.0" /></button></header><label data-gui-copy="copy1296"><GuiCopy id="copy1296.0" /><input autoFocus required maxLength={120} value={newSubjectName} onChange={event=>setNewSubjectName(event.target.value)} placeholder="Ex. Marketing"/></label><footer><button data-gui-copy="copy0479" type="button" disabled={saving} onClick={()=>setSubjectOpen(false)}><GuiCopy id="copy0479.0" /></button><button data-gui-copy="copy0480" type="submit" className="primary" disabled={saving||!newSubjectName.trim()}>{saving?<GuiCopy id="copy0480.0" />:<GuiCopy id="copy0480.1" />}</button></footer></form></div>}
+    {taskOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setTaskOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-task-title" onSubmit={event=>{event.preventDefault();void saveTask()}} onMouseDown={event=>event.stopPropagation()}><header><div><span data-gui-copy="copy0481"><GuiCopy id="copy0481.0" /></span><h3 data-gui-copy="copy0482" id="global-project-task-title"><GuiCopy id="copy0482.0" /></h3></div><button data-gui-copy="copy0483" type="button" aria-label="Fermer" onClick={()=>setTaskOpen(false)}><GuiCopy id="copy0483.0" /></button>    </header><label data-gui-copy="copy1297"><GuiCopy id="copy1297.0" /><input autoFocus required maxLength={160} value={taskTitle} onChange={event=>setTaskTitle(event.target.value)} placeholder="Ex. Préparer les premières maquettes"/></label><label data-gui-copy="copy1298"><GuiCopy id="copy1298.0" /><select required value={taskSubject} onChange={event=>setTaskSubject(event.target.value)}><option value="">Choisir un volet</option>{taskSubjects.map(subject=><option key={subject.id} value={subject.name}>{subject.name}</option>)}</select></label><label data-gui-copy="copy1299"><GuiCopy id="copy1299.0" /><textarea maxLength={2000} rows={3} value={taskDescription} onChange={event=>setTaskDescription(event.target.value)} placeholder="Précisez le résultat attendu."/></label><label data-gui-copy="copy1300"><GuiCopy id="copy1300.0" /><select value={taskPriority} onChange={event=>setTaskPriority(event.target.value as GlobalProjectTaskPriority)}>{Object.entries(globalTaskPriorityLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label data-gui-copy="copy1301"><GuiCopy id="copy1301.0" /><input type="date" value={taskDueAt} onChange={event=>setTaskDueAt(event.target.value)}/></label><label data-gui-copy="copy1302"><GuiCopy id="copy1302.0" /><select value={taskAssigneeId} onChange={event=>setTaskAssigneeId(event.target.value)}><option value="">Libre — un participant pourra la prendre</option>{acceptedParticipants.map(person=><option key={person.userId} value={person.userId}>{person.name}</option>)}</select></label><footer><button data-gui-copy="copy0484" type="button" disabled={saving} onClick={()=>setTaskOpen(false)}><GuiCopy id="copy0484.0" /></button><button data-gui-copy="copy0485" type="submit" className="primary" disabled={saving||!taskTitle.trim()||!taskSubject}>{saving?<GuiCopy id="copy0485.0" />:<GuiCopy id="copy0485.1" />}</button></footer></form></div>}
     {sessionOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setSessionOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="global-project-session-title" onSubmit={async event=>{
       event.preventDefault();
       setSessionFeedback("");
@@ -2850,27 +2813,27 @@ function GlobalProjectDetailModal({
       }catch(error){setSessionFeedback(error instanceof Error?error.message:"La séance n’a pas pu être enregistrée.")}
       finally{setSaving(false)}
     }} onMouseDown={event=>event.stopPropagation()}>
-      <header><div><span>SUIVI DU PROJET</span><h3 id="global-project-session-title">{sessionType==="milestone"?"Planifier un jalon":"Planifier une séance"}</h3></div><button type="button" aria-label="Fermer" onClick={()=>setSessionOpen(false)}>×</button></header>
-      <label>Type<select value={sessionType} onChange={event=>setSessionType(event.target.value as "session"|"milestone")}><option value="session">Séance</option><option value="milestone">Jalon</option></select></label>
-      <label>Titre<input maxLength={160} value={sessionTitle} onChange={event=>setSessionTitle(event.target.value)} placeholder={sessionType==="milestone"?"Ex. Validation intermédiaire":"Ex. Revue intermédiaire"}/></label>
-      <label>Objectif <small>(facultatif)</small><textarea maxLength={2000} rows={4} value={sessionObjective} onChange={event=>setSessionObjective(event.target.value)} placeholder="Optionnel"/></label>
-      <label>Date et heure<input type="datetime-local" value={sessionDate} onChange={event=>setSessionDate(event.target.value)}/></label>
-      <fieldset className="global-project-session-participants"><legend>Participants invités</legend>{acceptedParticipants.map(person=><label key={person.userId}><input type="checkbox" checked={sessionParticipantIds.includes(person.userId)} onChange={event=>setSessionParticipantIds(current=>event.target.checked?[...current,person.userId]:current.filter(id=>id!==person.userId))}/><span>{person.name}</span></label>)}</fieldset>
+      <header><div><span data-gui-copy="copy0486"><GuiCopy id="copy0486.0" /></span><h3 data-gui-copy="copy0487" id="global-project-session-title">{sessionType==="milestone"?<GuiCopy id="copy0487.0" />:<GuiCopy id="copy0487.1" />}</h3></div><button data-gui-copy="copy0488" type="button" aria-label="Fermer" onClick={()=>setSessionOpen(false)}><GuiCopy id="copy0488.0" /></button></header>
+      <label data-gui-copy="copy1303"><GuiCopy id="copy1303.0" /><select value={sessionType} onChange={event=>setSessionType(event.target.value as "session"|"milestone")}><option value="session">Séance</option><option value="milestone">Jalon</option></select></label>
+      <label data-gui-copy="copy1304"><GuiCopy id="copy1304.0" /><input maxLength={160} value={sessionTitle} onChange={event=>setSessionTitle(event.target.value)} placeholder={sessionType==="milestone"?"Ex. Validation intermédiaire":"Ex. Revue intermédiaire"}/></label>
+      <label data-gui-copy="copy1305"><GuiCopy id="copy1305.0" /><small data-gui-copy="copy0489"><GuiCopy id="copy0489.0" /></small><textarea maxLength={2000} rows={4} value={sessionObjective} onChange={event=>setSessionObjective(event.target.value)} placeholder="Optionnel"/></label>
+      <label data-gui-copy="copy1306"><GuiCopy id="copy1306.0" /><input type="datetime-local" value={sessionDate} onChange={event=>setSessionDate(event.target.value)}/></label>
+      <fieldset className="global-project-session-participants"><legend data-gui-copy="copy0490"><GuiCopy id="copy0490.0" /></legend>{acceptedParticipants.map(person=><label key={person.userId}><input type="checkbox" checked={sessionParticipantIds.includes(person.userId)} onChange={event=>setSessionParticipantIds(current=>event.target.checked?[...current,person.userId]:current.filter(id=>id!==person.userId))}/><span>{person.name}</span></label>)}</fieldset>
       {sessionFeedback&&<p className="global-project-session-feedback" role="alert">{sessionFeedback}</p>}
-      <footer><button type="button" disabled={saving} onClick={()=>setSessionOpen(false)}>Annuler</button><button type="submit" className="primary" disabled={saving}>{saving?"Enregistrement…":sessionType==="milestone"?"Planifier le jalon":"Planifier la séance"}</button></footer>
+      <footer><button data-gui-copy="copy0491" type="button" disabled={saving} onClick={()=>setSessionOpen(false)}><GuiCopy id="copy0491.0" /></button><button data-gui-copy="copy0492" type="submit" className="primary" disabled={saving}>{saving?<GuiCopy id="copy0492.0" />:sessionType==="milestone"?<GuiCopy id="copy0492.1" />:<GuiCopy id="copy0492.2" />}</button></footer>
     </form></div>}
     {selectedSession&&<div className="global-project-submodal-backdrop" onMouseDown={()=>setSelectedSessionId(null)}><section className="global-project-submodal global-project-session-popup" role="dialog" aria-modal="true" aria-labelledby="global-project-session-detail-title" onMouseDown={event=>event.stopPropagation()}>
-      <header><div><span>{selectedSession.sessionType==="milestone"?"JALON DU PROJET":"SÉANCE DU PROJET"} · {selectedSession.status==="held"?"TERMINÉE":selectedSession.status==="cancelled"?"ANNULÉE":"PLANIFIÉE"}</span><h3 id="global-project-session-detail-title">{selectedSession.title}</h3><p>{new Date(selectedSession.scheduledAt).toLocaleString("fr-CH",{dateStyle:"full",timeStyle:"short"})}</p></div><button type="button" aria-label="Fermer" onClick={()=>setSelectedSessionId(null)}>×</button></header>
-      {canModify&&<div className="global-project-session-status-actions"><span>État de la séance</span><button type="button" disabled={sessionStatusSaving||selectedSession.status==="held"} onClick={()=>void updateSessionStatus("held")}>Marquer terminée</button><button type="button" disabled={sessionStatusSaving||selectedSession.status==="cancelled"} onClick={()=>void updateSessionStatus("cancelled")}>Annuler</button>{selectedSession.status!=="planned"&&<button type="button" disabled={sessionStatusSaving} onClick={()=>void updateSessionStatus("planned")}>Replanifier</button>}</div>}
+      <header><div><span>{selectedSession.sessionType==="milestone"?"JALON DU PROJET":"SÉANCE DU PROJET"} · {selectedSession.status==="held"?"TERMINÉE":selectedSession.status==="cancelled"?"ANNULÉE":"PLANIFIÉE"}</span><h3 id="global-project-session-detail-title">{selectedSession.title}</h3><p>{new Date(selectedSession.scheduledAt).toLocaleString("fr-CH",{dateStyle:"full",timeStyle:"short"})}</p></div><button data-gui-copy="copy0493" type="button" aria-label="Fermer" onClick={()=>setSelectedSessionId(null)}><GuiCopy id="copy0493.0" /></button></header>
+      {canModify&&<div className="global-project-session-status-actions"><span data-gui-copy="copy0494"><GuiCopy id="copy0494.0" /></span><button data-gui-copy="copy0495" type="button" disabled={sessionStatusSaving||selectedSession.status==="held"} onClick={()=>void updateSessionStatus("held")}><GuiCopy id="copy0495.0" /></button><button data-gui-copy="copy0496" type="button" disabled={sessionStatusSaving||selectedSession.status==="cancelled"} onClick={()=>void updateSessionStatus("cancelled")}><GuiCopy id="copy0496.0" /></button>{selectedSession.status!=="planned"&&<button data-gui-copy="copy0497" type="button" disabled={sessionStatusSaving} onClick={()=>void updateSessionStatus("planned")}><GuiCopy id="copy0497.0" /></button>}</div>}
       <nav className="global-project-session-tabs" aria-label="Contenu de la séance">{["Documents","Résumé"].map(tab=><button type="button" key={tab} className={selectedSessionTab===tab?"active":""} onClick={()=>setSelectedSessionTab(tab)}>{tab==="Résumé"?"Compte rendu":tab}</button>)}</nav>
       <div className="global-project-session-tab-body">
         {selectedSessionTab==="Documents"?<>
-          <div className="session-section-heading"><div><span>FICHIERS DE LA SÉANCE</span><h3>Documents partagés</h3></div>{canImport&&<label className="global-project-session-upload">{sessionDocumentSaving?"Ajout…":"＋ Ajouter un document"}<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf,.one,.onepkg,.step,.stp,.ipt,.iam,.dwg,.dxf,.zip" disabled={sessionDocumentSaving} onChange={event=>void uploadSessionDocument(event)}/></label>}</div>
-          <div className="session-documents">{selectedSession.documents?.length?selectedSession.documents.map(document=><article key={document.id}><i>{document.originalName.split(".").pop()?.slice(0,8).toUpperCase()||"FICHIER"}</i><div><b>{document.originalName}</b><span>Ajouté par {document.uploadedBy||"un participant"} · {new Date(document.createdAt).toLocaleDateString("fr-CH")}</span></div>{canExport?<a href={document.downloadUrl} download={document.originalName}>Télécharger</a>:<small>Export non autorisé</small>}</article>):<div className="empty-session-docs">Aucun document ajouté à cette séance.</div>}</div>
+          <div className="session-section-heading"><div><span data-gui-copy="copy0498"><GuiCopy id="copy0498.0" /></span><h3 data-gui-copy="copy0499"><GuiCopy id="copy0499.0" /></h3></div>{canImport&&<label className="global-project-session-upload">{sessionDocumentSaving?"Ajout…":"＋ Ajouter un document"}<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf,.one,.onepkg,.step,.stp,.ipt,.iam,.dwg,.dxf,.zip" disabled={sessionDocumentSaving} onChange={event=>void uploadSessionDocument(event)}/></label>}</div>
+          <div className="session-documents">{selectedSession.documents?.length?selectedSession.documents.map(document=><article key={document.id}><i>{document.originalName.split(".").pop()?.slice(0,8).toUpperCase()||"FICHIER"}</i><div><b>{document.originalName}</b><span>Ajouté par {document.uploadedBy||"un participant"} · {new Date(document.createdAt).toLocaleDateString("fr-CH")}</span></div>{canExport?<a data-gui-copy="copy0500" href={document.downloadUrl} download={document.originalName}><GuiCopy id="copy0500.0" /></a>:<small data-gui-copy="copy0501"><GuiCopy id="copy0501.0" /></small>}</article>):<div data-gui-copy="copy0502" className="empty-session-docs"><GuiCopy id="copy0502.0" /></div>}</div>
         </>:<>
-          <div className="global-project-session-report-header"><div><span>COMPTE RENDU</span><b>{selectedSession.reportStatus==="validated"?"Validé":selectedSession.reportStatus==="submitted"?"En attente de validation":"Brouillon"}</b></div>{selectedSession.reportStatus==="validated"&&selectedSession.reportValidatedAt&&<small>Validé le {new Date(selectedSession.reportValidatedAt).toLocaleDateString("fr-CH")}</small>}</div>
+          <div className="global-project-session-report-header"><div><span data-gui-copy="copy0503"><GuiCopy id="copy0503.0" /></span><b data-gui-copy="copy0504">{selectedSession.reportStatus==="validated"?<GuiCopy id="copy0504.0" />:selectedSession.reportStatus==="submitted"?<GuiCopy id="copy0504.1" />:<GuiCopy id="copy0504.2" />}</b></div>{selectedSession.reportStatus==="validated"&&selectedSession.reportValidatedAt&&<small>Validé le {new Date(selectedSession.reportValidatedAt).toLocaleDateString("fr-CH")}</small>}</div>
           <div className="session-summary-grid">{globalProjectSessionReportFields.map(field=><label key={field.key}><span>{field.label}</span><textarea rows={4} maxLength={8000} value={sessionReportDraft[field.key]} disabled={!canEditSessionReport||sessionReportSaving} onChange={event=>setSessionReportDraft(current=>({...current,[field.key]:event.target.value}))}/></label>)}</div>
-          {(canEditSessionReport||canValidateSessionReport)&&<div className="global-project-session-report-actions">{canEditSessionReport&&<><button type="button" disabled={sessionReportSaving} onClick={()=>void saveSessionReport("draft")}>{sessionReportSaving?"Enregistrement…":"Enregistrer le brouillon"}</button><button type="button" className="primary" disabled={sessionReportSaving} onClick={()=>void saveSessionReport("submitted")}>{sessionReportSaving?"Envoi…":"Envoyer pour validation"}</button></>}{canValidateSessionReport&&<button type="button" className="primary" disabled={sessionReportSaving} onClick={()=>void saveSessionReport("validated")}>{sessionReportSaving?"Validation…":"Valider le compte rendu"}</button>}</div>}
+          {(canEditSessionReport||canValidateSessionReport)&&<div className="global-project-session-report-actions">{canEditSessionReport&&<><button data-gui-copy="copy0505" type="button" disabled={sessionReportSaving} onClick={()=>void saveSessionReport("draft")}>{sessionReportSaving?<GuiCopy id="copy0505.0" />:<GuiCopy id="copy0505.1" />}</button><button data-gui-copy="copy0506" type="button" className="primary" disabled={sessionReportSaving} onClick={()=>void saveSessionReport("submitted")}>{sessionReportSaving?<GuiCopy id="copy0506.0" />:<GuiCopy id="copy0506.1" />}</button></>}{canValidateSessionReport&&<button data-gui-copy="copy0507" type="button" className="primary" disabled={sessionReportSaving} onClick={()=>void saveSessionReport("validated")}>{sessionReportSaving?<GuiCopy id="copy0507.0" />:<GuiCopy id="copy0507.1" />}</button>}</div>}
         </>}
         {sessionDetailFeedback&&<p className="global-project-session-feedback" role="status">{sessionDetailFeedback}</p>}
       </div>
@@ -2901,32 +2864,44 @@ function GlobalProjectTaskDetail({project,task,currentUserId,canManage,canImport
   };
   const canClaim=canManage&&project.status!=="archived"&&!task.assigneeUserId&&task.status!=="done";
   return <div className="global-project-submodal-backdrop" onMouseDown={onClose}><section className="mission-detail-popup global-project-task-detail-popup" role="dialog" aria-modal="true" aria-labelledby={`global-project-task-${task.id}`} onMouseDown={event=>event.stopPropagation()}>
-    <button type="button" className="project-close" aria-label="Fermer le détail de la tâche" onClick={onClose}>×</button>
+    <button data-gui-copy="copy0508" type="button" className="project-close" aria-label="Fermer le détail de la tâche" onClick={onClose}><GuiCopy id="copy0508.0" /></button>
     <span className="mission-detail-label">{task.subject.toLocaleUpperCase("fr")} · {project.title}</span><h2 id={`global-project-task-${task.id}`}>{task.title}</h2>
-    <div className="mission-detail-data"><article><small>RESPONSABLE</small><strong>{task.assigneeUserId===currentUserId?"Vous":task.assigneeName||"Libre · à prendre"}</strong></article><article><small>ÉCHÉANCE</small><strong>{task.dueAt?new Date(`${task.dueAt}T00:00:00`).toLocaleDateString("fr-CH"):"Sans échéance"}</strong></article><article><small>PRIORITÉ</small><strong className={`global-project-priority ${task.priority}`}>{globalTaskPriorityLabels[task.priority]}</strong></article></div>
-    {canClaim&&<button type="button" className="global-project-task-claim global-project-task-claim-detail" onClick={()=>void onClaimTask(project.id,task.id)}>＋ Prendre cette tâche</button>}
-    <article className="global-project-task-detail-description"><span>DÉTAILS</span><p>{task.description||"Aucune description renseignée."}</p></article>
-    <div className="global-project-task-detail-controls"><label>Statut<select aria-label={`Statut de la tâche ${task.title}`} value={task.status} disabled={!canManage||project.status==="archived"} onChange={event=>void onUpdateTask(project.id,task.id,{status:event.target.value as GlobalProjectTask["status"]})}>{Object.entries(globalTaskStatusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label>Priorité<select aria-label={`Priorité de la tâche ${task.title}`} value={task.priority} disabled={!canManage||project.status==="archived"} onChange={event=>void onUpdateTask(project.id,task.id,{priority:event.target.value as GlobalProjectTaskPriority})}>{Object.entries(globalTaskPriorityLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></div>
-    <section className="global-project-task-shared-content"><header><div><span>DOCUMENTS PARTAGÉS AVEC LE PROJET</span><h3>Documents</h3></div>{canImport&&<label className="global-project-task-upload">{savingDocument?"Envoi…":"＋ Ajouter un document"}<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf,.one,.onepkg,.step,.stp,.ipt,.iam,.dwg,.dxf,.zip" disabled={savingDocument||project.status==="archived"} onChange={event=>void uploadDocument(event)}/></label>}</header>{task.documents.length?<ul>{task.documents.map(document=><li key={document.id}><span>▤</span>{canExport?<a href={document.downloadUrl}>{document.originalName}</a>:<b>{document.originalName}</b>}<small>{document.uploadedBy||"Participant"} · {new Date(document.createdAt).toLocaleDateString("fr-CH")}</small></li>)}</ul>:<p>Aucun document joint à cette tâche.</p>}</section>
-    <section className="global-project-task-shared-content"><header><div><span>FIL DU PROJET</span><h3>Commentaires et historique</h3></div></header><form className="global-project-task-comment-form" onSubmit={event=>void submitComment(event)}><textarea maxLength={4000} rows={3} value={comment} onChange={event=>setComment(event.target.value)} placeholder="Ajouter une note ou un commentaire…" disabled={project.status==="archived"}/><button type="submit" disabled={savingComment||!comment.trim()||project.status==="archived"}>{savingComment?"Envoi…":"Publier"}</button></form>{task.activity.length?<ol>{task.activity.map(event=><li key={event.id}><b>{event.actorName}</b><p>{event.summary}</p><time>{new Date(event.createdAt).toLocaleString("fr-CH")}</time></li>)}</ol>:<p>Aucune activité pour le moment.</p>}</section>
+    <div className="mission-detail-data"><article><small data-gui-copy="copy0509"><GuiCopy id="copy0509.0" /></small><strong>{task.assigneeUserId===currentUserId?"Vous":task.assigneeName||"Libre · à prendre"}</strong></article><article><small data-gui-copy="copy0510"><GuiCopy id="copy0510.0" /></small><strong>{task.dueAt?new Date(`${task.dueAt}T00:00:00`).toLocaleDateString("fr-CH"):"Sans échéance"}</strong></article><article><small data-gui-copy="copy0511"><GuiCopy id="copy0511.0" /></small><strong className={`global-project-priority ${task.priority}`}>{globalTaskPriorityLabels[task.priority]}</strong></article></div>
+    {canClaim&&<button data-gui-copy="copy0512" type="button" className="global-project-task-claim global-project-task-claim-detail" onClick={()=>void onClaimTask(project.id,task.id)}><GuiCopy id="copy0512.0" /></button>}
+    <article className="global-project-task-detail-description"><span data-gui-copy="copy0513"><GuiCopy id="copy0513.0" /></span><p>{task.description||"Aucune description renseignée."}</p></article>
+    <div className="global-project-task-detail-controls"><label data-gui-copy="copy1307"><GuiCopy id="copy1307.0" /><select aria-label={`Statut de la tâche ${task.title}`} value={task.status} disabled={!canManage||project.status==="archived"} onChange={event=>void onUpdateTask(project.id,task.id,{status:event.target.value as GlobalProjectTask["status"]})}>{Object.entries(globalTaskStatusLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><label data-gui-copy="copy1308"><GuiCopy id="copy1308.0" /><select aria-label={`Priorité de la tâche ${task.title}`} value={task.priority} disabled={!canManage||project.status==="archived"} onChange={event=>void onUpdateTask(project.id,task.id,{priority:event.target.value as GlobalProjectTaskPriority})}>{Object.entries(globalTaskPriorityLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label></div>
+    <section className="global-project-task-shared-content"><header><div><span data-gui-copy="copy0514"><GuiCopy id="copy0514.0" /></span><h3 data-gui-copy="copy0515"><GuiCopy id="copy0515.0" /></h3></div>{canImport&&<label className="global-project-task-upload">{savingDocument?"Envoi…":"＋ Ajouter un document"}<input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf,.one,.onepkg,.step,.stp,.ipt,.iam,.dwg,.dxf,.zip" disabled={savingDocument||project.status==="archived"} onChange={event=>void uploadDocument(event)}/></label>}</header>{task.documents.length?<ul>{task.documents.map(document=><li key={document.id}><span data-gui-copy="copy0516"><GuiCopy id="copy0516.0" /></span>{canExport?<a href={document.downloadUrl}>{document.originalName}</a>:<b>{document.originalName}</b>}<small>{document.uploadedBy||"Participant"} · {new Date(document.createdAt).toLocaleDateString("fr-CH")}</small></li>)}</ul>:<p data-gui-copy="copy0517"><GuiCopy id="copy0517.0" /></p>}</section>
+    <section className="global-project-task-shared-content"><header><div><span data-gui-copy="copy0518"><GuiCopy id="copy0518.0" /></span><h3 data-gui-copy="copy0519"><GuiCopy id="copy0519.0" /></h3></div></header><form className="global-project-task-comment-form" onSubmit={event=>void submitComment(event)}><textarea maxLength={4000} rows={3} value={comment} onChange={event=>setComment(event.target.value)} placeholder="Ajouter une note ou un commentaire…" disabled={project.status==="archived"}/><button data-gui-copy="copy0520" type="submit" disabled={savingComment||!comment.trim()||project.status==="archived"}>{savingComment?<GuiCopy id="copy0520.0" />:<GuiCopy id="copy0520.1" />}</button></form>{task.activity.length?<ol>{task.activity.map(event=><li key={event.id}><b>{event.actorName}</b><p>{event.summary}</p><time>{new Date(event.createdAt).toLocaleString("fr-CH")}</time></li>)}</ol>:<p data-gui-copy="copy0521"><GuiCopy id="copy0521.0" /></p>}</section>
   </section></div>;
 }
 
 function MyGlobalTasksBoard({shared}:{shared:MvpSharedProps}){
+  const [selectedProjectId,setSelectedProjectId]=useState<string|null>(null);
+  const [selectedSubjectName,setSelectedSubjectName]=useState<string|null>(null);
   const [selectedTaskId,setSelectedTaskId]=useState<string|null>(null);
   const [filter,setFilter]=useState<"Tous"|"À traiter"|"En cours"|"Traités">("Tous");
-  const tasks=shared.globalProjects.flatMap(project=>project.tasks.filter(task=>task.assigneeUserId===shared.currentUser.id).map(task=>({project,task})));
-  const filteredTasks=tasks.filter(({task})=>filter==="Tous"||(filter==="À traiter"&&task.status==="todo")||(filter==="En cours"&&task.status==="in_progress")||(filter==="Traités"&&task.status==="done"));
-  const selected=tasks.find(item=>item.task.id===selectedTaskId)||null;
+  const projects=groupAssignedTasksByProject<GlobalProjectTask,GlobalProject>(shared.globalProjects,shared.currentUser.id);
+  const taskCount=projects.reduce((count,group)=>count+group.subjects.reduce((sum,subject)=>sum+subject.tasks.length,0),0);
+  const selectedProject=projects.find(group=>group.project.id===selectedProjectId);
+  const selectedSubject=selectedProject?.subjects.find(subject=>subject.name.toLocaleLowerCase("fr")===selectedSubjectName?.toLocaleLowerCase("fr"));
+  const filteredTasks=(selectedSubject?.tasks||[]).filter(task=>filter==="Tous"||(filter==="À traiter"&&task.status==="todo")||(filter==="En cours"&&task.status==="in_progress")||(filter==="Traités"&&task.status==="done"));
+  const selectedTask=selectedSubject?.tasks.find(task=>task.id===selectedTaskId);
   const canManage=(project:GlobalProject)=>project.status!=="archived"&&(shared.currentUser.role==="Admin Eurêka"||project.createdBy===shared.currentUser.id||project.myStatus==="accepted");
-  return <section className="mvp-workspace global-projects-board my-global-project-tasks"><div className="mvp-board-head"><div><span>VOTRE ESPACE DE TRAVAIL</span><h3>Mes tâches</h3><p>Les tâches qui vous sont attribuées depuis vos projets.</p></div><strong>{tasks.length} tâche{tasks.length===1?"":"s"}</strong></div>
-    <div className="global-project-state-filters" aria-label="Filtrer les tâches">{(["Tous","À traiter","En cours","Traités"] as const).map(option=><button type="button" className={filter===option?"active":""} key={option} onClick={()=>setFilter(option)}>{option}</button>)}</div>
-    {filteredTasks.length?<div className="global-project-my-task-grid">{filteredTasks.map(({project,task})=><button type="button" className="global-project-my-task-card" key={`${project.id}-${task.id}`} onClick={()=>setSelectedTaskId(task.id)}><span><em>{task.subject}</em><i className={`priority ${task.priority}`}>{globalTaskPriorityLabels[task.priority]}</i></span><strong>{task.title}</strong><small>{project.title}</small><span className="global-project-my-task-footer"><i className={task.status}>{globalTaskStatusLabels[task.status]}</i><time>{task.dueAt?new Date(`${task.dueAt}T00:00:00`).toLocaleDateString("fr-CH"):"Sans échéance"}</time></span></button>)}</div>:<div className="global-project-empty"><b>Aucune tâche dans cet état</b><p>{tasks.length?"Modifiez le filtre pour afficher les autres tâches.":"Les tâches qui vous sont attribuées apparaîtront ici. Vous pouvez aussi prendre une tâche libre dans l’onglet « Tâches » d’un projet."}</p></div>}
-    {selected&&<GlobalProjectTaskDetail project={selected.project} task={selected.task} currentUserId={shared.currentUser.id} canManage={canManage(selected.project)} canImport={selected.project.status!=="archived"&&(shared.currentUser.role==="Admin Eurêka"||selected.project.createdBy===shared.currentUser.id||selected.project.permissions?.find(permission=>permission.userId===shared.currentUser.id)?.canImport===true)} canExport={shared.currentUser.role==="Admin Eurêka"||selected.project.createdBy===shared.currentUser.id||selected.project.permissions?.find(permission=>permission.userId===shared.currentUser.id)?.canExport===true} onClose={()=>setSelectedTaskId(null)} onClaimTask={shared.onClaimGlobalTask} onUpdateTask={shared.onUpdateGlobalTask} onAddTaskComment={shared.onAddGlobalTaskComment} onUploadTaskDocument={shared.onUploadGlobalTaskDocument}/>}
+  return <section className="mvp-workspace global-projects-board my-global-project-tasks"><div className="mvp-board-head"><div><span data-gui-copy="copy0522"><GuiCopy id="copy0522.0" /></span><h3 data-gui-copy="copy0523"><GuiCopy id="copy0523.0" /></h3><p data-gui-copy="copy0524"><GuiCopy id="copy0524.0" /></p></div><strong>{taskCount} tâche{taskCount===1?"":"s"}</strong></div>
+    {!selectedProject?(
+      projects.length?<div className="global-project-task-subject-grid">{projects.map(({project,subjects})=>{const count=subjects.reduce((sum,subject)=>sum+subject.tasks.length,0);return <article className="global-project-task-subject-card" key={project.id}><button type="button" className="global-project-task-subject-open" onClick={()=>{setSelectedProjectId(project.id);setSelectedSubjectName(null)}}><span>PROJET</span><strong>{project.title}</strong><small>{count} tâche{count===1?"":"s"}</small><em>Ouvrir le projet</em></button></article>})}</div>:<div className="global-project-empty"><b data-gui-copy="copy0525"><GuiCopy id="copy0525.0" /></b><p data-gui-copy="copy0526"><GuiCopy id="copy0526.1" /></p></div>
+    ):!selectedSubject?(
+      <><button type="button" className="global-project-tool-back" onClick={()=>setSelectedProjectId(null)}>← Tous les projets</button><h4>{selectedProject.project.title}</h4><div className="global-project-task-subject-grid">{selectedProject.subjects.map(subject=><article className="global-project-task-subject-card" key={subject.name.toLocaleLowerCase("fr")}><button type="button" className="global-project-task-subject-open" onClick={()=>{setSelectedSubjectName(subject.name);setFilter("Tous")}}><span>VOLET</span><strong>{subject.name}</strong><small>{subject.tasks.length} tâche{subject.tasks.length===1?"":"s"}</small><em>Ouvrir le volet</em></button></article>)}</div></>
+    ):(
+      <><button type="button" className="global-project-tool-back" onClick={()=>{setSelectedSubjectName(null);setSelectedTaskId(null)}}>← Les volets de {selectedProject.project.title}</button><h4>{selectedSubject.name}</h4>
+      <div className="global-project-state-filters" aria-label="Filtrer les tâches">{(["Tous","À traiter","En cours","Traités"] as const).map(option=><button type="button" className={filter===option?"active":""} key={option} onClick={()=>setFilter(option)}>{option}</button>)}</div>
+      {filteredTasks.length?<div className="global-project-my-task-grid">{filteredTasks.map(task=><button type="button" className="global-project-my-task-card" key={task.id} onClick={()=>setSelectedTaskId(task.id)}><span><em>{task.subject}</em><i className={`priority ${task.priority}`}>{globalTaskPriorityLabels[task.priority]}</i></span><strong>{task.title}</strong><small>{selectedProject.project.title}</small><span className="global-project-my-task-footer"><i className={task.status}>{globalTaskStatusLabels[task.status]}</i><time>{task.dueAt?new Date(`${task.dueAt}T00:00:00`).toLocaleDateString("fr-CH"):"Sans échéance"}</time></span></button>)}</div>:<div className="global-project-empty"><b data-gui-copy="copy0525"><GuiCopy id="copy0525.0" /></b><p data-gui-copy="copy0526"><GuiCopy id="copy0526.0" /></p></div>}</>
+    )}
+    {selectedProject&&selectedTask&&<GlobalProjectTaskDetail project={selectedProject.project} task={selectedTask} currentUserId={shared.currentUser.id} canManage={canManage(selectedProject.project)} canImport={selectedProject.project.status!=="archived"&&(shared.currentUser.role==="Admin Eurêka"||selectedProject.project.createdBy===shared.currentUser.id||selectedProject.project.permissions?.find(permission=>permission.userId===shared.currentUser.id)?.canImport===true)} canExport={shared.currentUser.role==="Admin Eurêka"||selectedProject.project.createdBy===shared.currentUser.id||selectedProject.project.permissions?.find(permission=>permission.userId===shared.currentUser.id)?.canExport===true} onClose={()=>setSelectedTaskId(null)} onClaimTask={shared.onClaimGlobalTask} onUpdateTask={shared.onUpdateGlobalTask} onAddTaskComment={shared.onAddGlobalTaskComment} onUploadTaskDocument={shared.onUploadGlobalTaskDocument}/>}
   </section>;
 }
 
-function MyGlobalNotebookBoard({shared,personalOnly=false}:{shared:MvpSharedProps;personalOnly?:boolean}){
+function MyGlobalNotebookBoard({shared}:{shared:MvpSharedProps}){
   const [noteOpen,setNoteOpen]=useState(false);
   const [moveRequest,setMoveRequest]=useState<GlobalMoveRequest|null>(null);
   const [filter,setFilter]=useState<"Tous"|"À traiter"|"En cours"|"Traités">("Tous");
@@ -2935,7 +2910,7 @@ function MyGlobalNotebookBoard({shared,personalOnly=false}:{shared:MvpSharedProp
   const [title,setTitle]=useState("");
   const [subject,setSubject]=useState("");
   const [description,setDescription]=useState("");
-  const notes=shared.globalNotes.filter(note=>note.authorUserId===shared.currentUser.id&&(!personalOnly||!note.projectId));
+  const notes=shared.globalNotes.filter(note=>note.authorUserId===shared.currentUser.id);
   const projects=shared.globalProjects.filter(project=>project.status!=="archived"&&(shared.currentUser.role==="Admin Eurêka"||project.createdBy===shared.currentUser.id||project.myStatus==="accepted"));
   const saveNote=async(event:React.FormEvent<HTMLFormElement>)=>{
     event.preventDefault();
@@ -2945,17 +2920,17 @@ function MyGlobalNotebookBoard({shared,personalOnly=false}:{shared:MvpSharedProp
   };
   const moveItem=async(request:GlobalMoveRequest,destination:GlobalMoveDestination)=>request.kind==="note"?shared.onMoveGlobalNote(request.sourceProjectId,request.id,destination.projectId||undefined):false;
   return <section className="mvp-workspace global-projects-board my-global-notebook">
-    <div className="mvp-board-head"><div><span>VOTRE ESPACE DE TRAVAIL</span><h3>Mon bloc note</h3><p>{personalOnly?"Vos notes personnelles.":"Vos idées et points à discuter, liés ou non à un projet."}</p></div><strong>{notes.length} note{notes.length===1?"":"s"}</strong></div>
-    <div className="global-project-notes-toolbar"><span>{personalOnly?"Retrouvez ici vos notes personnelles.":"Retrouvez ici les notes que vous avez ajoutées dans vos projets ou à titre personnel."}</span><button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button></div>
+    <div className="mvp-board-head"><div><span data-gui-copy="copy0527"><GuiCopy id="copy0527.0" /></span><h3 data-gui-copy="copy0528"><GuiCopy id="copy0528.0" /></h3><p data-gui-copy="copy0529"><GuiCopy id="copy0529.1" /></p></div><strong>{notes.length} note{notes.length===1?"":"s"}</strong></div>
+    <div className="global-project-notes-toolbar"><span data-gui-copy="copy0530"><GuiCopy id="copy0530.1" /></span><button data-gui-copy="copy0531" type="button" onClick={()=>setNoteOpen(true)}><GuiCopy id="copy0531.0" /></button></div>
     <div className="global-project-state-filters" aria-label="Filtrer les notes">{(["Tous","À traiter","En cours","Traités"] as const).map(option=><button type="button" className={filter===option?"active":""} key={option} onClick={()=>setFilter(option)}>{option}</button>)}</div>
-    {notes.filter(note=>filter==="Tous"||(filter==="À traiter"&&note.status==="todo")||(filter==="En cours"&&note.status==="in_progress")||(filter==="Traités"&&note.status==="treated")).length?<div className="global-project-note-grid">{notes.filter(note=>filter==="Tous"||(filter==="À traiter"&&note.status==="todo")||(filter==="En cours"&&note.status==="in_progress")||(filter==="Traités"&&note.status==="treated")).map(note=>{const noteProject=shared.globalProjects.find(project=>project.id===note.projectId);const permission=noteProject?.permissions?.find(item=>item.userId===shared.currentUser.id);const canManage=shared.currentUser.role==="Admin Eurêka"||noteProject?.createdBy===shared.currentUser.id;const canMove=!note.projectId||canManage||permission?.canMove===true;const canDelete=!note.projectId||canManage||permission?.canDelete===true;return <article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={note.projectTitle}/><label>État<select value={note.status} disabled={Boolean(note.projectId)&&!canManage&&permission?.canModify!==true} onChange={event=>void shared.onUpdateGlobalNote(note.projectId,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"note",id:note.id,sourceProjectId:note.projectId,label:note.title,allowPersonal:true})} onDelete={()=>void shared.onDeleteGlobalNote(note.projectId,note.id)}/></article>})}</div>:<div className="global-project-empty"><b>Aucune note dans cet état</b><p>Ajoutez une idée ou modifiez le filtre.</p><button type="button" onClick={()=>setNoteOpen(true)}>＋ Ajouter une note</button></div>}
+    {notes.filter(note=>filter==="Tous"||(filter==="À traiter"&&note.status==="todo")||(filter==="En cours"&&note.status==="in_progress")||(filter==="Traités"&&note.status==="treated")).length?<div className="global-project-note-grid">{notes.filter(note=>filter==="Tous"||(filter==="À traiter"&&note.status==="todo")||(filter==="En cours"&&note.status==="in_progress")||(filter==="Traités"&&note.status==="treated")).map(note=>{const noteProject=shared.globalProjects.find(project=>project.id===note.projectId);const permission=noteProject?.permissions?.find(item=>item.userId===shared.currentUser.id);const canManage=shared.currentUser.role==="Admin Eurêka"||noteProject?.createdBy===shared.currentUser.id;const canMove=!note.projectId||canManage||permission?.canMove===true;const canDelete=!note.projectId||canManage||permission?.canDelete===true;return <article className="global-project-note-card" key={note.id}><GlobalNoteCard note={note} projectLabel={note.projectTitle}/><label data-gui-copy="copy1309"><GuiCopy id="copy1309.0" /><select value={note.status} disabled={Boolean(note.projectId)&&!canManage&&permission?.canModify!==true} onChange={event=>void shared.onUpdateGlobalNote(note.projectId,note.id,event.target.value as "todo"|"in_progress"|"treated")}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label><GlobalItemMenu label={note.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"note",id:note.id,sourceProjectId:note.projectId,label:note.title,allowPersonal:true})} onDelete={()=>void shared.onDeleteGlobalNote(note.projectId,note.id)}/></article>})}</div>:<div className="global-project-empty"><b data-gui-copy="copy0532"><GuiCopy id="copy0532.0" /></b><p data-gui-copy="copy0533"><GuiCopy id="copy0533.0" /></p><button data-gui-copy="copy0534" type="button" onClick={()=>setNoteOpen(true)}><GuiCopy id="copy0534.0" /></button></div>}
     {noteOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setNoteOpen(false)}><form className="global-project-submodal global-project-item-form" aria-labelledby="personal-note-title" onSubmit={event=>void saveNote(event)} onMouseDown={event=>event.stopPropagation()}>
-      <header><div><span>MON BLOC NOTE</span><h3 id="personal-note-title">Ajouter une note</h3></div><button type="button" aria-label="Fermer" onClick={()=>setNoteOpen(false)}>×</button></header>
-      {!personalOnly&&<label>Projet (facultatif)<select value={projectId} onChange={event=>setProjectId(event.target.value)}><option value="">Aucun projet — note personnelle</option>{projects.map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label>}
-      <label>Titre<input autoFocus required maxLength={160} value={title} onChange={event=>setTitle(event.target.value)} placeholder="Ex. Idée pour la prochaine séance"/></label>
-      <label>Sujet<input required maxLength={120} value={subject} onChange={event=>setSubject(event.target.value)} placeholder="Ex. Parcours utilisateur"/></label>
-      <label>Description<textarea required maxLength={8000} rows={6} value={description} onChange={event=>setDescription(event.target.value)} placeholder="Décrivez librement l’idée ou le point à discuter."/></label>
-      <footer><button type="button" disabled={saving} onClick={()=>setNoteOpen(false)}>Annuler</button><button type="submit" className="primary" disabled={saving||!title.trim()||!subject.trim()||!description.trim()}>{saving?"Publication…":"Publier la note"}</button></footer>
+      <header><div><span data-gui-copy="copy0535"><GuiCopy id="copy0535.0" /></span><h3 data-gui-copy="copy0536" id="personal-note-title"><GuiCopy id="copy0536.0" /></h3></div><button data-gui-copy="copy0537" type="button" aria-label="Fermer" onClick={()=>setNoteOpen(false)}><GuiCopy id="copy0537.0" /></button></header>
+      <label data-gui-copy="copy1310"><GuiCopy id="copy1310.0" /><select value={projectId} onChange={event=>setProjectId(event.target.value)}><option value="">Aucun projet — note personnelle</option>{projects.map(project=><option key={project.id} value={project.id}>{project.title}</option>)}</select></label>
+      <label data-gui-copy="copy1311"><GuiCopy id="copy1311.0" /><input autoFocus required maxLength={160} value={title} onChange={event=>setTitle(event.target.value)} placeholder="Ex. Idée pour la prochaine séance"/></label>
+      <label data-gui-copy="copy1312"><GuiCopy id="copy1312.0" /><input required maxLength={120} value={subject} onChange={event=>setSubject(event.target.value)} placeholder="Ex. Parcours utilisateur"/></label>
+      <label data-gui-copy="copy1313"><GuiCopy id="copy1313.0" /><textarea required maxLength={8000} rows={6} value={description} onChange={event=>setDescription(event.target.value)} placeholder="Décrivez librement l’idée ou le point à discuter."/></label>
+      <footer><button data-gui-copy="copy0538" type="button" disabled={saving} onClick={()=>setNoteOpen(false)}><GuiCopy id="copy0538.0" /></button><button data-gui-copy="copy0539" type="submit" className="primary" disabled={saving||!title.trim()||!subject.trim()||!description.trim()}>{saving?<GuiCopy id="copy0539.0" />:<GuiCopy id="copy0539.1" />}</button></footer>
     </form></div>}
     {moveRequest&&<GlobalMoveBrowser request={moveRequest} projects={shared.globalProjects} currentUserId={shared.currentUser.id} isGlobalAdmin={shared.currentUser.role==="Admin Eurêka"} onMove={moveItem} onClose={()=>setMoveRequest(null)}/>}
   </section>;
@@ -3049,32 +3024,32 @@ function MyPersonalChecklists({readOnly,projectId,initialSelectedId,linkedCheckl
   const newLine=():GlobalProjectChecklistItem=>({id:crypto.randomUUID(),label:"",done:false});
   const selected=selectedId?.startsWith("local:")?legacyChecklists.find(item=>item.id===selectedId.slice(6)):checklists.find(item=>item.id===selectedId);
   return <section className={`global-project-toolbox${showLegacy?" project-checklist-gallery":""}`}>
-    <header><div><span>{projectId?"CHECKLISTS DU PROJET":"MA BOÎTE À OUTILS"}</span>{(selected||!projectId)&&<h3>{selected?selected.name:"Mes checklists"}</h3>}</div>{!selectedId&&<button type="button" className="primary" disabled={saving||(readOnly&&!demo)||(demo&&!localReady)||!canCreate} onClick={()=>setEditing({id:"",name:"",items:[newLine()]})}>＋ Nouvelle checklist</button>}</header>
-    {demo?<p>Projet de démonstration : checklists locales non partagées.</p>:readOnly&&<p>Mode local en lecture seule : les modifications partagées ne sont pas enregistrées.</p>}
-    {error&&<p role="alert">{error} <button type="button" onClick={()=>void load()}>Actualiser</button></p>}
+    <header><div><span data-gui-copy="copy0540">{projectId?<GuiCopy id="copy0540.0" />:<GuiCopy id="copy0540.1" />}</span>{(selected||!projectId)&&<h3>{selected?selected.name:"Mes checklists"}</h3>}</div>{!selectedId&&<button data-gui-copy="copy0541" type="button" className="primary" disabled={saving||(readOnly&&!demo)||(demo&&!localReady)||!canCreate} onClick={()=>setEditing({id:"",name:"",items:[newLine()]})}><GuiCopy id="copy0541.0" /></button>}</header>
+    {demo?<p data-gui-copy="copy0542"><GuiCopy id="copy0542.0" /></p>:readOnly&&<p data-gui-copy="copy0543"><GuiCopy id="copy0543.0" /></p>}
+    {error&&<p role="alert">{error} <button data-gui-copy="copy0544" type="button" onClick={()=>void load()}><GuiCopy id="copy0544.0" /></button></p>}
     {localError&&<p role="alert">{localError}</p>}
-    {selectedId&&!initialSelectedId&&<button type="button" className="global-project-tool-back" onClick={()=>setSelectedId(null)}>← Toutes les checklists</button>}
-    {loading?<p>Chargement des checklists…</p>:selectedId&&!selected?<p>Checklist introuvable ou inaccessible.</p>:selected?<article className="global-project-checklist-card">
-      <details className="global-item-actions"><summary aria-label={`Actions pour ${selected.name}`}>⋮</summary><div><button type="button" disabled={saving||(readOnly&&!selected.local)||!canModify} onClick={()=>setEditing({...selected,items:selected.items.map(item=>({...item}))})}>Modifier</button><button type="button" disabled={saving||(readOnly&&!selected.local)||!canDelete} onClick={()=>void remove(selected)}>Supprimer</button></div></details>
-      {selected.local&&<p>Checklist locale à ce navigateur, non partagée.</p>}
+    {selectedId&&!initialSelectedId&&<button data-gui-copy="copy0545" type="button" className="global-project-tool-back" onClick={()=>setSelectedId(null)}><GuiCopy id="copy0545.0" /></button>}
+    {loading?<p data-gui-copy="copy0546"><GuiCopy id="copy0546.0" /></p>:selectedId&&!selected?<p data-gui-copy="copy0547"><GuiCopy id="copy0547.0" /></p>:selected?<article className="global-project-checklist-card">
+      <details className="global-item-actions"><summary data-gui-copy="copy0548" aria-label={`Actions pour ${selected.name}`}><GuiCopy id="copy0548.0" /></summary><div><button data-gui-copy="copy0549" type="button" disabled={saving||(readOnly&&!selected.local)||!canModify} onClick={()=>setEditing({...selected,items:selected.items.map(item=>({...item}))})}><GuiCopy id="copy0549.0" /></button><button data-gui-copy="copy0550" type="button" disabled={saving||(readOnly&&!selected.local)||!canDelete} onClick={()=>void remove(selected)}><GuiCopy id="copy0550.0" /></button></div></details>
+      {selected.local&&<p data-gui-copy="copy0551"><GuiCopy id="copy0551.0" /></p>}
       {projectId?selected.local?<section className="project-checklist-uses">
-        <button type="button" className="primary" disabled>Utiliser</button>
+        <button data-gui-copy="copy0552" type="button" className="primary" disabled><GuiCopy id="copy0552.0" /></button>
         <div className="global-project-checklist-template">{selected.items.map(item=><div key={item.id}>{item.label}</div>)}</div>
-        <h4>Historique des utilisations</h4>
-        <p>Pour utiliser cette checklist et partager son historique, copiez-la dans un projet réel. {demo?"Ce projet de démonstration reste local.":<button type="button" disabled={readOnly||!canCreate||saving} onClick={()=>void save({...selected,id:"",local:false,items:selected.items.map(item=>({...item,done:false}))}).then(ok=>{if(ok)setSelectedId(null)})}>Copier dans le projet</button>}</p>
+        <h4 data-gui-copy="copy0553"><GuiCopy id="copy0553.0" /></h4>
+        <p>Pour utiliser cette checklist et partager son historique, copiez-la dans un projet réel. {demo?"Ce projet de démonstration reste local.":<button data-gui-copy="copy0554" type="button" disabled={readOnly||!canCreate||saving} onClick={()=>void save({...selected,id:"",local:false,items:selected.items.map(item=>({...item,done:false}))}).then(ok=>{if(ok)setSelectedId(null)})}><GuiCopy id="copy0554.0" /></button>}</p>
       </section>:<ProjectChecklistUses key={selected.id} projectId={projectId} checklistId={selected.id} items={selected.items} readOnly={readOnly} canUse={canCreate}/>:
       <div className="global-project-checklist-saved">{selected.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} disabled={saving||(readOnly&&!selected.local)||!canModify} onChange={event=>void save({...selected,items:selected.items.map(line=>line.id===item.id?{...line,done:event.target.checked}:line)})}/><span>{item.label}</span></label>)}</div>}
     </article>:checklists.length||legacyChecklists.length||linkedChecklists.length?<div className="global-project-checklist-card-grid">{[...checklists,...legacyChecklists].map(checklist=><article className="global-project-checklist-card" key={`${checklist.local?"local":"shared"}:${checklist.id}`}>
-      <button type="button" className="global-project-checklist-card-open" onClick={()=>setSelectedId(checklist.local?`local:${checklist.id}`:checklist.id)}><i>✓</i><span><small>{checklist.local?"CHECKLIST LOCALE":checklist.source_project_title?`COPIE · ${checklist.source_project_title}`:projectId?"CHECKLIST DU PROJET":"CHECKLIST PERSONNELLE"}</small><strong>{checklist.name}</strong><em>{projectId?`${checklist.items.length} étape${checklist.items.length===1?"":"s"}`:`${checklist.items.filter(item=>item.done).length}/${checklist.items.length} validées`}</em></span></button>
-    </article>)}{linkedChecklists.map(item=><article className="global-project-checklist-card" key={`${item.project_id}:${item.id}`}><button type="button" className="global-project-checklist-card-open" onClick={()=>onOpenLinked?.(item)}><i>✓</i><span><small>PROJET · {item.project_title}</small><strong>{item.name}</strong><em>Ouvrir la checklist partagée</em></span></button></article>)}</div>:<p className="global-project-overview-empty">Aucune checklist.</p>}
+      <button type="button" className="global-project-checklist-card-open" onClick={()=>setSelectedId(checklist.local?`local:${checklist.id}`:checklist.id)}><i data-gui-copy="copy0555"><GuiCopy id="copy0555.0" /></i><span><small>{checklist.local?"CHECKLIST LOCALE":checklist.source_project_title?`COPIE · ${checklist.source_project_title}`:projectId?"CHECKLIST DU PROJET":"CHECKLIST PERSONNELLE"}</small><strong>{checklist.name}</strong><em>{projectId?`${checklist.items.length} étape${checklist.items.length===1?"":"s"}`:`${checklist.items.filter(item=>item.done).length}/${checklist.items.length} validées`}</em></span></button>
+    </article>)}{linkedChecklists.map(item=><article className="global-project-checklist-card" key={`${item.project_id}:${item.id}`}><button type="button" className="global-project-checklist-card-open" onClick={()=>onOpenLinked?.(item)}><i data-gui-copy="copy0556"><GuiCopy id="copy0556.0" /></i><span><small>PROJET · {item.project_title}</small><strong>{item.name}</strong><em data-gui-copy="copy0557"><GuiCopy id="copy0557.0" /></em></span></button></article>)}</div>:<p data-gui-copy="copy0558" className="global-project-overview-empty"><GuiCopy id="copy0558.0" /></p>}
     {editing&&<div className="global-project-submodal-backdrop" onMouseDown={()=>!saving&&setEditing(null)}><form className="global-project-submodal global-project-item-form" onMouseDown={event=>event.stopPropagation()} onSubmit={event=>{event.preventDefault();void save(editing).then(ok=>{if(ok)setEditing(null)})}}>
-      <header><div><span>MA BOÎTE À OUTILS</span><h3>{editing.id?"Modifier la checklist":"Nouvelle checklist"}</h3></div><button type="button" aria-label="Fermer" disabled={saving} onClick={()=>setEditing(null)}>×</button></header>
-      {error&&<p role="alert">{error} <button type="button" onClick={()=>{setEditing(null);void load()}}>Recharger sans enregistrer</button></p>}
+      <header><div><span data-gui-copy="copy0559"><GuiCopy id="copy0559.0" /></span><h3 data-gui-copy="copy0560">{editing.id?<GuiCopy id="copy0560.0" />:<GuiCopy id="copy0560.1" />}</h3></div><button data-gui-copy="copy0561" type="button" aria-label="Fermer" disabled={saving} onClick={()=>setEditing(null)}><GuiCopy id="copy0561.0" /></button></header>
+      {error&&<p role="alert">{error} <button data-gui-copy="copy0562" type="button" onClick={()=>{setEditing(null);void load()}}><GuiCopy id="copy0562.0" /></button></p>}
       {localError&&<p role="alert">{localError}</p>}
-      <label>Nom<input required maxLength={120} value={editing.name} onChange={event=>setEditing({...editing,name:event.target.value})}/></label>
-      {editing.items.map((item,index)=><div className="global-project-checklist-line" key={item.id}><small>{index+1}</small><input aria-label={`Ligne ${index+1}`} required maxLength={180} value={item.label} onChange={event=>setEditing({...editing,items:editing.items.map(line=>line.id===item.id?{...line,label:event.target.value}:line)})}/><button type="button" onClick={()=>setEditing({...editing,items:editing.items.filter(line=>line.id!==item.id)})} aria-label={`Supprimer la ligne ${index+1}`}>×</button></div>)}
-      <button type="button" disabled={editing.items.length>=500} onClick={()=>setEditing({...editing,items:[...editing.items,newLine()]})}>＋ Ajouter une ligne</button>
-      <footer><button type="button" disabled={saving} onClick={()=>setEditing(null)}>Annuler</button><button type="submit" className="primary" disabled={saving||!editing.name.trim()||!editing.items.length||editing.items.some(item=>!item.label.trim())}>{saving?"Enregistrement…":"Enregistrer"}</button></footer>
+      <label data-gui-copy="copy1314"><GuiCopy id="copy1314.0" /><input required maxLength={120} value={editing.name} onChange={event=>setEditing({...editing,name:event.target.value})}/></label>
+      {editing.items.map((item,index)=><div className="global-project-checklist-line" key={item.id}><small>{index+1}</small><input aria-label={`Ligne ${index+1}`} required maxLength={180} value={item.label} onChange={event=>setEditing({...editing,items:editing.items.map(line=>line.id===item.id?{...line,label:event.target.value}:line)})}/><button data-gui-copy="copy0563" type="button" onClick={()=>setEditing({...editing,items:editing.items.filter(line=>line.id!==item.id)})} aria-label={`Supprimer la ligne ${index+1}`}><GuiCopy id="copy0563.0" /></button></div>)}
+      <button data-gui-copy="copy0564" type="button" disabled={editing.items.length>=500} onClick={()=>setEditing({...editing,items:[...editing.items,newLine()]})}><GuiCopy id="copy0564.0" /></button>
+      <footer><button data-gui-copy="copy0565" type="button" disabled={saving} onClick={()=>setEditing(null)}><GuiCopy id="copy0565.0" /></button><button data-gui-copy="copy0566" type="submit" className="primary" disabled={saving||!editing.name.trim()||!editing.items.length||editing.items.some(item=>!item.label.trim())}>{saving?<GuiCopy id="copy0566.0" />:<GuiCopy id="copy0566.1" />}</button></footer>
     </form></div>}
   </section>;
 }
@@ -3124,19 +3099,19 @@ function ProjectChecklistUses({projectId,checklistId,items,readOnly,canUse}:{pro
   };
   const drafts=uses.filter(use=>use.status==="draft"),history=uses.filter(use=>use.status==="completed");
   return <section className="project-checklist-uses">
-    {error&&<p role="alert">{error} {!editing&&<button type="button" onClick={()=>void load()}>Actualiser</button>}</p>}
+    {error&&<p role="alert">{error} {!editing&&<button data-gui-copy="copy0567" type="button" onClick={()=>void load()}><GuiCopy id="copy0567.0" /></button>}</p>}
     {editing?<div className="project-checklist-use-editor">
       <h4>Utilisation par {editing.user_name}</h4>
-      <label>Nom / raison de l’utilisation<input required maxLength={120} value={editing.name} onChange={event=>setEditing({...editing,name:event.target.value})}/></label>
+      <label data-gui-copy="copy1315"><GuiCopy id="copy1315.0" /><input required maxLength={120} value={editing.name} onChange={event=>setEditing({...editing,name:event.target.value})}/></label>
       <div className="global-project-checklist-saved">{editing.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} onChange={event=>setEditing({...editing,items:editing.items.map(line=>line.id===item.id?{...line,done:event.target.checked}:line)})}/><span>{item.label}</span></label>)}</div>
-      <div className="project-checklist-use-actions"><button type="button" disabled={busy} onClick={()=>void cancelUse()}>Annuler</button><button type="button" disabled={busy||!editing.name.trim()} onClick={()=>void saveUse("draft")}>Enregistrer</button><button type="button" className="primary" disabled={busy||!editing.name.trim()} onClick={()=>void saveUse("completed")}>Terminer</button></div>
+      <div className="project-checklist-use-actions"><button data-gui-copy="copy0568" type="button" disabled={busy} onClick={()=>void cancelUse()}><GuiCopy id="copy0568.0" /></button><button data-gui-copy="copy0569" type="button" disabled={busy||!editing.name.trim()} onClick={()=>void saveUse("draft")}><GuiCopy id="copy0569.0" /></button><button data-gui-copy="copy0570" type="button" className="primary" disabled={busy||!editing.name.trim()} onClick={()=>void saveUse("completed")}><GuiCopy id="copy0570.0" /></button></div>
     </div>:<>
-      <button type="button" className="primary" disabled={busy||readOnly||!canUse} onClick={()=>void start()}>Utiliser</button>
+      <button data-gui-copy="copy0571" type="button" className="primary" disabled={busy||readOnly||!canUse} onClick={()=>void start()}><GuiCopy id="copy0571.0" /></button>
       <div className="global-project-checklist-template">{items.map(item=><div key={item.id}>{item.label}</div>)}</div>
-      {drafts.length>0&&<><h4>Mes brouillons</h4>{drafts.map(use=><div className="project-checklist-use-row" key={use.id}><span>{use.name||"Utilisation sans nom"}</span><button type="button" disabled={readOnly||!canUse} onClick={()=>setEditing({...use,items:use.items.map(item=>({...item}))})}>Reprendre</button></div>)}</>}
+      {drafts.length>0&&<><h4 data-gui-copy="copy0572"><GuiCopy id="copy0572.0" /></h4>{drafts.map(use=><div className="project-checklist-use-row" key={use.id}><span>{use.name||"Utilisation sans nom"}</span><button data-gui-copy="copy0573" type="button" disabled={readOnly||!canUse} onClick={()=>setEditing({...use,items:use.items.map(item=>({...item}))})}><GuiCopy id="copy0573.0" /></button></div>)}</>}
     </>}
-    <h4>Historique des utilisations</h4>
-    {loading?<p>Chargement des utilisations…</p>:history.length?history.map(use=><details className="project-checklist-use-history" key={use.id}><summary><strong>{use.name}</strong> · {use.user_name} · {new Date(use.completed_at||use.created_at).toLocaleString("fr-FR")}</summary><div className="global-project-checklist-saved">{use.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} disabled/><span>{item.label}</span></label>)}</div></details>):<p>{error?"Historique indisponible.":"Aucune utilisation terminée."}</p>}
+    <h4 data-gui-copy="copy0574"><GuiCopy id="copy0574.0" /></h4>
+    {loading?<p data-gui-copy="copy0575"><GuiCopy id="copy0575.0" /></p>:history.length?history.map(use=><details className="project-checklist-use-history" key={use.id}><summary><strong>{use.name}</strong> · {use.user_name} · {new Date(use.completed_at||use.created_at).toLocaleString("fr-FR")}</summary><div className="global-project-checklist-saved">{use.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} disabled/><span>{item.label}</span></label>)}</div></details>):<p data-gui-copy="copy0576">{error?<GuiCopy id="copy0576.0" />:<GuiCopy id="copy0576.1" />}</p>}
   </section>;
 }
 
@@ -3176,13 +3151,13 @@ function SharedProjectNotebook({projectId,notebookId,readOnly,canCreate,canModif
     catch(cause){setError(cause instanceof Error?cause.message:"Enregistrement impossible.");return false}
     finally{setSaving(false)}
   };
-  return <section className="global-project-toolbox global-project-note-tool"><header><div><span>BLOC-NOTES DU PROJET</span><h3>{name||"Bloc-notes partagé"}</h3></div></header>
-    {readOnly&&<p>Mode local en lecture seule : les modifications ne sont pas enregistrées.</p>}
+  return <section className="global-project-toolbox global-project-note-tool"><header><div><span data-gui-copy="copy0577"><GuiCopy id="copy0577.0" /></span><h3>{name||"Bloc-notes partagé"}</h3></div></header>
+    {readOnly&&<p data-gui-copy="copy0578"><GuiCopy id="copy0578.0" /></p>}
     {error&&<p role="alert">{error}</p>}
     {canCreate&&!readOnly&&<form className="global-project-tool-note-form" onSubmit={event=>{event.preventDefault();void change(`/api/v1/global-projects/${projectId}/notes`,"POST",{notebookId,title,subject,description}).then(ok=>{if(ok){setTitle("");setSubject("");setDescription("")}})}}>
-      <input required maxLength={160} value={title} placeholder="Titre de la note" onChange={event=>setTitle(event.target.value)}/><input required maxLength={120} value={subject} placeholder="Sujet" onChange={event=>setSubject(event.target.value)}/><textarea required maxLength={8000} rows={3} value={description} placeholder="Description" onChange={event=>setDescription(event.target.value)}/><button type="submit" className="primary" disabled={saving||!title.trim()||!subject.trim()||!description.trim()}>＋ Ajouter la note</button>
+      <input required maxLength={160} value={title} placeholder="Titre de la note" onChange={event=>setTitle(event.target.value)}/><input required maxLength={120} value={subject} placeholder="Sujet" onChange={event=>setSubject(event.target.value)}/><textarea required maxLength={8000} rows={3} value={description} placeholder="Description" onChange={event=>setDescription(event.target.value)}/><button data-gui-copy="copy0579" type="submit" className="primary" disabled={saving||!title.trim()||!subject.trim()||!description.trim()}><GuiCopy id="copy0579.0" /></button>
     </form>}
-    {loading?<p>Chargement…</p>:notes.length?<div className="global-project-note-grid">{notes.map(note=><article className="global-project-note-card" key={note.id}><span>{note.subject}</span><h4>{note.title}</h4><p>{note.description}</p><small>Ajoutée par {note.author_name}</small><label>État<select value={note.status} disabled={readOnly||saving||(!canModify&&note.author_user_id!==currentUserId)} onChange={event=>void change(`/api/v1/global-notes/${note.id}`,"PATCH",{status:event.target.value})}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label>{canDelete&&!readOnly&&<button type="button" disabled={saving} onClick={()=>{if(window.confirm("Supprimer cette note ?"))void change(`/api/v1/global-notes/${note.id}`,"DELETE")}}>Supprimer</button>}</article>)}</div>:<p className="global-project-overview-empty">Aucune note dans ce bloc-notes.</p>}
+    {loading?<p data-gui-copy="copy0580"><GuiCopy id="copy0580.0" /></p>:notes.length?<div className="global-project-note-grid">{notes.map(note=><article className="global-project-note-card" key={note.id}><span>{note.subject}</span><h4>{note.title}</h4><p>{note.description}</p><small>Ajoutée par {note.author_name}</small><label data-gui-copy="copy1316"><GuiCopy id="copy1316.0" /><select value={note.status} disabled={readOnly||saving||(!canModify&&note.author_user_id!==currentUserId)} onChange={event=>void change(`/api/v1/global-notes/${note.id}`,"PATCH",{status:event.target.value})}><option value="todo">À traiter</option><option value="in_progress">En cours</option><option value="treated">Traité</option></select></label>{canDelete&&!readOnly&&<button data-gui-copy="copy0581" type="button" disabled={saving} onClick={()=>{if(window.confirm("Supprimer cette note ?"))void change(`/api/v1/global-notes/${note.id}`,"DELETE")}}><GuiCopy id="copy0581.0" /></button>}</article>)}</div>:<p data-gui-copy="copy0582" className="global-project-overview-empty"><GuiCopy id="copy0582.0" /></p>}
   </section>;
 }
 
@@ -3195,11 +3170,11 @@ function ProjectNotebooks({projectId,readOnly,canCreate,canModify,canDelete,curr
   const [saving,setSaving]=useState(false);
   const load=useCallback(async()=>{setLoading(true);try{const data=await projectToolRequest(`/api/v1/global-projects/${projectId}/notebooks`);setNotebooks(data.notebooks);setError("")}catch(cause){setError(cause instanceof Error?cause.message:"Chargement impossible.")}finally{setLoading(false)}},[projectId]);
   useEffect(()=>{void load()},[load]);
-  if(selected)return <><button type="button" className="global-project-tool-back" onClick={()=>setSelected(null)}>← Blocs-notes du projet</button><SharedProjectNotebook projectId={projectId} notebookId={selected} readOnly={readOnly} canCreate={canCreate} canModify={canModify} canDelete={canDelete} currentUserId={currentUserId}/></>;
-  return <section className="global-project-toolbox"><header><div><span>OUTILS PARTAGÉS</span><h3>Blocs-notes du projet</h3></div></header>
+  if(selected)return <><button data-gui-copy="copy0583" type="button" className="global-project-tool-back" onClick={()=>setSelected(null)}><GuiCopy id="copy0583.0" /></button><SharedProjectNotebook projectId={projectId} notebookId={selected} readOnly={readOnly} canCreate={canCreate} canModify={canModify} canDelete={canDelete} currentUserId={currentUserId}/></>;
+  return <section className="global-project-toolbox"><header><div><span data-gui-copy="copy0584"><GuiCopy id="copy0584.0" /></span><h3 data-gui-copy="copy0585"><GuiCopy id="copy0585.0" /></h3></div></header>
     {error&&<p role="alert">{error}</p>}
-    {canCreate&&!readOnly&&<form className="global-project-tool-note-form" onSubmit={event=>{event.preventDefault();setSaving(true);setError("");void projectToolRequest(`/api/v1/global-projects/${projectId}/notebooks`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name})}).then(async()=>{setName("");await load()}).catch(cause=>setError(cause instanceof Error?cause.message:"Création impossible.")).finally(()=>setSaving(false))}}><input required maxLength={120} value={name} onChange={event=>setName(event.target.value)} placeholder="Nom du bloc-notes"/><button type="submit" className="primary" disabled={saving||!name.trim()}>＋ Créer</button></form>}
-    {loading?<p>Chargement…</p>:notebooks.length?<div className="global-project-tool-grid">{notebooks.map(notebook=><button type="button" className="global-project-tool-square" key={notebook.id} onClick={()=>setSelected(notebook.id)}><i>▤</i><strong>{notebook.name}</strong><small>Bloc-notes partagé</small><b>Ouvrir ›</b></button>)}</div>:<p className="global-project-overview-empty">Aucun bloc-notes partagé.</p>}
+    {canCreate&&!readOnly&&<form className="global-project-tool-note-form" onSubmit={event=>{event.preventDefault();setSaving(true);setError("");void projectToolRequest(`/api/v1/global-projects/${projectId}/notebooks`,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name})}).then(async()=>{setName("");await load()}).catch(cause=>setError(cause instanceof Error?cause.message:"Création impossible.")).finally(()=>setSaving(false))}}><input required maxLength={120} value={name} onChange={event=>setName(event.target.value)} placeholder="Nom du bloc-notes"/><button data-gui-copy="copy0586" type="submit" className="primary" disabled={saving||!name.trim()}><GuiCopy id="copy0586.0" /></button></form>}
+    {loading?<p data-gui-copy="copy0587"><GuiCopy id="copy0587.0" /></p>:notebooks.length?<div className="global-project-tool-grid">{notebooks.map(notebook=><button type="button" className="global-project-tool-square" key={notebook.id} onClick={()=>setSelected(notebook.id)}><i data-gui-copy="copy0588"><GuiCopy id="copy0588.0" /></i><strong>{notebook.name}</strong><small data-gui-copy="copy0589"><GuiCopy id="copy0589.0" /></small><b data-gui-copy="copy0590"><GuiCopy id="copy0590.0" /></b></button>)}</div>:<p data-gui-copy="copy0591" className="global-project-overview-empty"><GuiCopy id="copy0591.0" /></p>}
   </section>;
 }
 
@@ -3224,19 +3199,36 @@ function MyToolbox({shared,readOnly}:{shared:MvpSharedProps;readOnly:boolean}){
   const canCreate=Boolean(project&&project.status!=="archived"&&(admin||project.myStatus==="accepted"));
   const canModify=Boolean(project&&project.status!=="archived"&&(admin||permission?.canModify));
   const canDelete=Boolean(project&&project.status!=="archived"&&(admin||permission?.canDelete));
-  if(tool==="notes"&&personalNotebook)return <><div className="mvp-workspace global-projects-board"><button type="button" className="global-project-tool-back" onClick={()=>setPersonalNotebook(false)}>← Mes blocs-notes</button></div><MyGlobalNotebookBoard shared={shared} personalOnly/></>;
+  if(tool==="notes"&&personalNotebook)return <><div className="mvp-workspace global-projects-board"><button data-gui-copy="copy0592" type="button" className="global-project-tool-back" onClick={()=>setPersonalNotebook(false)}><GuiCopy id="copy0592.0" /></button></div><MyGlobalNotebookBoard shared={shared}/></>;
   return <section className="mvp-workspace global-projects-board"><div className="global-project-toolbox">
     {tool?<><button type="button" className="global-project-tool-back" onClick={()=>{if(selected)setSelected(null);else setTool(null)}}>← {selected?(tool==="notes"?"Mes blocs-notes":"Mes checklists"):"Ma boîte à outils"}</button>
       {error&&<p role="alert">{error}</p>}
       {selected&&tool==="notes"?<SharedProjectNotebook projectId={selected.project_id} notebookId={selected.id} readOnly={readOnly} canCreate={canCreate} canModify={canModify} canDelete={canDelete} currentUserId={shared.currentUser.id}/>:
        selected&&tool==="checklists"?<MyPersonalChecklists key={`${selected.project_id}:${selected.id}`} projectId={selected.project_id} initialSelectedId={selected.id} readOnly={readOnly} canCreate={canCreate} canModify={canModify} canDelete={canDelete}/>:
-       tool==="notes"?<><header><div><span>MA BOÎTE À OUTILS</span><h3>Mes blocs-notes</h3></div></header><div className="global-project-tool-grid"><button type="button" className="global-project-tool-square" onClick={()=>setPersonalNotebook(true)}><i>▤</i><strong>Mon bloc note</strong><small>Mes notes personnelles</small><b>Ouvrir ›</b></button>{projectTools.notebooks.map(item=><button type="button" className="global-project-tool-square" key={`${item.project_id}:${item.id}`} onClick={()=>setSelected(item)}><i>▤</i><strong>{item.name}</strong><small>Projet · {item.project_title}</small><b>Ouvrir ›</b></button>)}</div>{loading&&<p>Chargement des blocs-notes de projet…</p>}</>:
+       tool==="notes"?<><header><div><span data-gui-copy="copy0593"><GuiCopy id="copy0593.0" /></span><h3 data-gui-copy="copy0594"><GuiCopy id="copy0594.0" /></h3></div></header><div className="global-project-tool-grid"><button type="button" className="global-project-tool-square" onClick={()=>setPersonalNotebook(true)}><i data-gui-copy="copy0595"><GuiCopy id="copy0595.0" /></i><strong data-gui-copy="copy0596"><GuiCopy id="copy0596.0" /></strong><small data-gui-copy="copy0597"><GuiCopy id="copy0597.0" /></small><b data-gui-copy="copy0598"><GuiCopy id="copy0598.0" /></b></button>{projectTools.notebooks.map(item=><button type="button" className="global-project-tool-square" key={`${item.project_id}:${item.id}`} onClick={()=>setSelected(item)}><i data-gui-copy="copy0599"><GuiCopy id="copy0599.0" /></i><strong>{item.name}</strong><small>Projet · {item.project_title}</small><b data-gui-copy="copy0600"><GuiCopy id="copy0600.0" /></b></button>)}</div>{loading&&<p data-gui-copy="copy0601"><GuiCopy id="copy0601.0" /></p>}</>:
        <MyPersonalChecklists readOnly={readOnly} linkedChecklists={projectTools.checklists} onOpenLinked={setSelected}/>}
-    </>:<><header><div><span>VOTRE ESPACE DE TRAVAIL</span><h3>Ma boîte à outils</h3></div></header><div className="global-project-tool-grid">
-      <button type="button" className="global-project-tool-square" onClick={()=>setTool("notes")}><i>▤</i><strong>Mes blocs-notes</strong><small>Mes notes personnelles et de projet</small><b>Ouvrir ›</b></button>
-      <button type="button" className="global-project-tool-square" onClick={()=>setTool("checklists")}><i>✓</i><strong>Mes checklists</strong><small>Mes listes de contrôle</small><b>Ouvrir ›</b></button>
+    </>:<><header><div><span data-gui-copy="copy0602"><GuiCopy id="copy0602.0" /></span><h3 data-gui-copy="copy0603"><GuiCopy id="copy0603.0" /></h3></div></header><div className="global-project-tool-grid">
+      <button type="button" className="global-project-tool-square" onClick={()=>setTool("notes")}><i data-gui-copy="copy0604"><GuiCopy id="copy0604.0" /></i><strong data-gui-copy="copy0605"><GuiCopy id="copy0605.0" /></strong><small data-gui-copy="copy0606"><GuiCopy id="copy0606.0" /></small><b data-gui-copy="copy0607"><GuiCopy id="copy0607.0" /></b></button>
+      <button type="button" className="global-project-tool-square" onClick={()=>setTool("checklists")}><i data-gui-copy="copy0608"><GuiCopy id="copy0608.0" /></i><strong data-gui-copy="copy0609"><GuiCopy id="copy0609.0" /></strong><small data-gui-copy="copy0610"><GuiCopy id="copy0610.0" /></small><b data-gui-copy="copy0611"><GuiCopy id="copy0611.0" /></b></button>
     </div></>}
   </div></section>;
+}
+
+function QuickAccessHome({ accesses, onNavigate, onRemove, copy }: {
+  accesses: string[];
+  onNavigate: (section: string) => void;
+  onRemove: (section: string) => void;
+  copy: { heading: string; title: string; icon: string; open: string; remove: string };
+}) {
+  return <section className="freelance-quick-home admin-quick-home">
+    <div><span data-gui-copy={copy.heading.split(".")[0]}><GuiCopy id={copy.heading} /></span><h3 data-gui-copy={copy.title.split(".")[0]}><GuiCopy id={copy.title} /></h3></div>
+    <div className="freelance-quick-grid">
+      {accesses.map(access => <div className="quick-card-wrap" key={access}>
+        <button type="button" onClick={() => onNavigate(access)}><i data-gui-copy={copy.icon.split(".")[0]}><GuiCopy id={copy.icon} /></i><b>{access}</b><small data-gui-copy={copy.open.split(".")[0]}><GuiCopy id={copy.open} /></small></button>
+        <button type="button" data-gui-copy={copy.remove.split(".")[0]} className="quick-remove" aria-label={`Supprimer ${access}`} onClick={() => onRemove(access)}><GuiCopy id={copy.remove} /></button>
+      </div>)}
+    </div>
+  </section>;
 }
 
 function AdminEurekaPortal({ active, shared, onNavigate,requestedProjectId,onConsumeRequestedProject }: { active:string; shared:MvpSharedProps; onNavigate:(value:string)=>void;requestedProjectId?:string|null;onConsumeRequestedProject?:()=>void }) {
@@ -3258,33 +3250,33 @@ function AdminEurekaPortal({ active, shared, onNavigate,requestedProjectId,onCon
   const [deleteTarget,setDeleteTarget]=useState<{kind:"user"|"trade"|"invitation";id:string;name:string}|null>(null);
   const isPendingUser=(user:PlatformUser)=>isPendingPlatformUser(user,shared.adminInvitations);
   const activeUsers=shared.users.filter(user=>!isPendingUser(user));const pendingUsers=shared.users.filter(isPendingUser);
-  return <div className="simple-page"><div className="role-top"><EurekaLogo/></div><div className="simple-heading"><span>ADMINISTRATION GLOBALE · EURÊKA GROUP</span><h2>{active}</h2><i></i><p>Supervision de la plateforme et de ses espaces métiers.</p></div>
-  {active==="Accueil"&&<section className="freelance-quick-home admin-quick-home"><div><span>ACCUEIL PERSONNALISÉ</span><h3>Mes accès rapides</h3></div><div className="freelance-quick-grid">{quick.map(item=><div className="quick-card-wrap" key={item}><button onClick={()=>onNavigate(item)}><i>↗</i><b>{item}</b><small>Ouvrir cet espace</small></button><button className="quick-remove" aria-label={`Supprimer ${item}`} onClick={()=>setQuick(current=>current.filter(value=>value!==item))}>×</button></div>)}</div></section>}
-  {active==="Finance"&&<section className="mvp-workspace"><div className="mvp-board-head"><div><span>ADMINISTRATION GLOBALE</span><h3>Finance</h3></div></div><p className="mvp-empty">L’espace Finance est prêt à être configuré.</p></section>}
+  return <div className="simple-page"><div className="role-top"><EurekaLogo/></div><div className="simple-heading"><span data-gui-copy="copy0612"><GuiCopy id="copy0612.0" /></span><h2>{active}</h2><i></i><p data-gui-copy="copy0613"><GuiCopy id="copy0613.0" /></p></div>
+  {active==="Accueil"&&<QuickAccessHome accesses={quick} onNavigate={onNavigate} onRemove={item=>setQuick(current=>current.filter(value=>value!==item))} copy={{heading:"copy0614.0",title:"copy0615.0",icon:"copy0616.0",open:"copy0617.0",remove:"copy0618.0"}} />}
+  {active==="Finance"&&<section className="mvp-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0619"><GuiCopy id="copy0619.0" /></span><h3 data-gui-copy="copy0620"><GuiCopy id="copy0620.0" /></h3></div></div><p data-gui-copy="copy0621" className="mvp-empty"><GuiCopy id="copy0621.0" /></p></section>}
   {active==="Projets"&&<GlobalProjectsBoard shared={shared} requestedProjectId={requestedProjectId} onConsumeRequestedProject={onConsumeRequestedProject}/>}
-  {active==="Métiers"&&<section className="mvp-workspace trade-workspace"><div className="mvp-board-head"><div><span>ESPACES MÉTIERS</span><h3>Métiers de la plateforme</h3></div></div><div className="mvp-card-grid">{shared.trades.map(trade=><article className="global-project-task-subject-card" key={trade.id}><button type="button" className="global-project-task-subject-open" onClick={()=>setSelectedTrade(trade)}><span>ESPACE MÉTIER</span><strong>{trade.name}</strong><small>{shared.users.some(user=>user.tradeId===trade.id&&user.role==="Admin métier")?`Admin Métier · ${trade.adminName}`:"Aucun Admin métier actif"}</small><em>Voir le métier　›</em></button><details className="global-item-actions"><summary aria-label={`Actions pour le métier ${trade.name}`} title="Actions">⋮</summary><div><button type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setDeleteTarget({kind:"trade",id:trade.id,name:trade.name})}}>Supprimer</button></div></details></article>)}<button className="mvp-add-card" onClick={()=>{setTradeName("");setCreateOpen(true)}}><b>＋</b><span>Créer un métier</span></button></div></section>}
-  {active==="Utilisateurs"&&<section className="mvp-workspace"><div className="mvp-board-head"><div><span>COMPTES DE LA PLATEFORME</span><h3>Utilisateurs actifs</h3><p>{activeUsers.length} comptes actifs</p></div><span className="admin-account-actions"><button onClick={()=>{setFirstName("");setLastName("");setPostalAddress("");setLocalPart("");setAccountPassword("");setAccountError("");setCreatedAccount("");setAdminAccountOpen(true)}}>+ Créer un compte Admin métier</button> <button onClick={()=>{setAdminName("");setAdminEmail("");setInviteRole("admin_eureka");setInviteOpen(true)}}>+ Inviter un Admin Eurêka</button></span></div><div className="platform-user-list">{activeUsers.map(user=><article key={`${user.id}-${user.membershipId||user.role}`}><i>{user.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i><div><b>{user.name}</b><small>{user.eurekaEmail||user.email} · {user.role==="En attente"?"Métier à attribuer":user.tradeName} · {user.status==="suspended"?"Suspendu":"Actif"}</small></div><em>{user.role === "En attente" ? "Sans rôle" : user.role === "Admin métier" ? "Admin Métier" : user.role}</em><span className="platform-actions">{user.id!==shared.currentUser.id&&user.role!=="Admin métier"&&user.role!=="Admin Eurêka"&&<button onClick={()=>{setAssignmentTarget(user);setAssignmentTrade(shared.trades[0]?.id||"")}}>Nommer Admin métier</button>}{user.id!==shared.currentUser.id&&<button onClick={()=>{const next=user.status==="suspended"?"active":"suspended";if(window.confirm(next==="suspended"?"Suspendre ce compte ?":"Réactiver ce compte ?"))shared.onUserStatus(user.id,next)}}>{user.status==="suspended"?"Réactiver":"Suspendre"}</button>}<button className="danger-action" disabled={user.id===shared.currentUser.id} onClick={()=>setDeleteTarget({kind:"user",id:user.id,name:user.name})}>{user.id===shared.currentUser.id?"Compte actuel":"Supprimer"}</button></span></article>)}</div><div className="mvp-board-head"><div><span>VALIDATION ADMINISTRATIVE</span><h3>Utilisateurs et invitations en attente</h3><p>{pendingUsers.length+shared.adminInvitations.length} éléments</p></div></div>{shared.adminInvitations.length>0&&<div className="platform-user-list">{shared.adminInvitations.map(invitation=><article key={invitation.id}><i>{invitation.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i><div><b>{invitation.name}</b><small>{invitation.email||"Adresse à compléter"} · {invitation.tradeName}</small></div><em>{invitation.role} · Invitation</em><span className="platform-actions">{invitation.accountUserId?<><button onClick={()=>shared.onDecideAdminInvitation(invitation.id,"rejected",invitation.accountUserId)}>Refuser</button><button className="primary" onClick={()=>{if(window.confirm(`Accepter ${invitation.name} comme ${invitation.role} ?`))shared.onDecideAdminInvitation(invitation.id,"accepted",invitation.accountUserId)}}>Accepter</button></>:<small>Compte non activé</small>}<button className="danger-action" onClick={()=>setDeleteTarget({kind:"invitation",id:invitation.id,name:invitation.name})}>Supprimer</button></span></article>)}</div>}{pendingUsers.length>0&&<div className="platform-user-list">{pendingUsers.map(user=><article key={user.id}><i>{user.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i><div><b>{user.name}</b><small>{user.eurekaEmail||user.email} · Compte sans rôle actif</small></div><em>En attente</em><button onClick={()=>{setAssignmentTarget(user);setAssignmentTrade(shared.trades[0]?.id||"")}}>Nommer Admin métier</button><button className="danger-action" onClick={()=>setDeleteTarget({kind:"user",id:user.id,name:user.name})}>Supprimer</button></article>)}</div>}</section>}
-  {createOpen&&<div className="modal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="modal trade-modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>ADMIN EURÊKA</span><h2>Créer un métier</h2></div><button onClick={()=>setCreateOpen(false)}>×</button></div><label>Nom du métier<input autoFocus value={tradeName} onChange={e=>setTradeName(e.target.value)}/></label><p>L’Admin métier pourra être nommé séparément.</p><div className="modal-actions"><button onClick={()=>setCreateOpen(false)}>Annuler</button><button className="primary" disabled={!tradeName.trim()} onClick={()=>{shared.onCreateTrade(tradeName.trim());setCreateOpen(false)}}>Créer le métier</button></div></section></div>}
+  {active==="Métiers"&&<section className="mvp-workspace trade-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0622"><GuiCopy id="copy0622.0" /></span><h3 data-gui-copy="copy0623"><GuiCopy id="copy0623.0" /></h3></div></div><div className="mvp-card-grid">{shared.trades.map(trade=><article className="global-project-task-subject-card" key={trade.id}><button type="button" className="global-project-task-subject-open" onClick={()=>setSelectedTrade(trade)}><span data-gui-copy="copy0624"><GuiCopy id="copy0624.0" /></span><strong>{trade.name}</strong><small>{shared.users.some(user=>user.tradeId===trade.id&&user.role==="Admin métier")?`Admin Métier · ${trade.adminName}`:"Aucun Admin métier actif"}</small><em data-gui-copy="copy0625"><GuiCopy id="copy0625.0" /></em></button><details className="global-item-actions"><summary data-gui-copy="copy0626" aria-label={`Actions pour le métier ${trade.name}`} title="Actions"><GuiCopy id="copy0626.0" /></summary><div><button data-gui-copy="copy0627" type="button" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");setDeleteTarget({kind:"trade",id:trade.id,name:trade.name})}}><GuiCopy id="copy0627.0" /></button></div></details></article>)}<button className="mvp-add-card" onClick={()=>{setTradeName("");setCreateOpen(true)}}><b data-gui-copy="copy0628"><GuiCopy id="copy0628.0" /></b><span data-gui-copy="copy0629"><GuiCopy id="copy0629.0" /></span></button></div></section>}
+  {active==="Utilisateurs"&&<section className="mvp-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0630"><GuiCopy id="copy0630.0" /></span><h3 data-gui-copy="copy0631"><GuiCopy id="copy0631.0" /></h3><p>{activeUsers.length} comptes actifs</p></div><span className="admin-account-actions"><button data-gui-copy="copy0632" onClick={()=>{setFirstName("");setLastName("");setPostalAddress("");setLocalPart("");setAccountPassword("");setAccountError("");setCreatedAccount("");setAdminAccountOpen(true)}}><GuiCopy id="copy0632.0" /></button> <button data-gui-copy="copy0633" onClick={()=>{setAdminName("");setAdminEmail("");setInviteRole("admin_eureka");setInviteOpen(true)}}><GuiCopy id="copy0633.0" /></button></span></div><div className="platform-user-list">{activeUsers.map(user=><article key={`${user.id}-${user.membershipId||user.role}`}><i>{user.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i><div><b>{user.name}</b><small>{user.eurekaEmail||user.email} · {user.role==="En attente"?"Métier à attribuer":user.tradeName} · {user.status==="suspended"?"Suspendu":"Actif"}</small></div><em>{user.role === "En attente" ? "Sans rôle" : user.role === "Admin métier" ? "Admin Métier" : user.role}</em><span className="platform-actions">{user.id!==shared.currentUser.id&&user.role!=="Admin métier"&&user.role!=="Admin Eurêka"&&<button data-gui-copy="copy0634" onClick={()=>{setAssignmentTarget(user);setAssignmentTrade(shared.trades[0]?.id||"")}}><GuiCopy id="copy0634.0" /></button>}{user.id!==shared.currentUser.id&&<button data-gui-copy="copy0635" onClick={()=>{const next=user.status==="suspended"?"active":"suspended";if(window.confirm(next==="suspended"?"Suspendre ce compte ?":"Réactiver ce compte ?"))shared.onUserStatus(user.id,next)}}>{user.status==="suspended"?<GuiCopy id="copy0635.0" />:<GuiCopy id="copy0635.1" />}</button>}<button data-gui-copy="copy0636" className="danger-action" disabled={user.id===shared.currentUser.id} onClick={()=>setDeleteTarget({kind:"user",id:user.id,name:user.name})}>{user.id===shared.currentUser.id?<GuiCopy id="copy0636.0" />:<GuiCopy id="copy0636.1" />}</button></span></article>)}</div><div className="mvp-board-head"><div><span data-gui-copy="copy0637"><GuiCopy id="copy0637.0" /></span><h3 data-gui-copy="copy0638"><GuiCopy id="copy0638.0" /></h3><p>{pendingUsers.length+shared.adminInvitations.length} éléments</p></div></div>{shared.adminInvitations.length>0&&<div className="platform-user-list">{shared.adminInvitations.map(invitation=><article key={invitation.id}><i>{invitation.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i><div><b>{invitation.name}</b><small>{invitation.email||"Adresse à compléter"} · {invitation.tradeName}</small></div><em>{invitation.role} · Invitation</em><span className="platform-actions">{invitation.accountUserId?<><button data-gui-copy="copy0639" onClick={()=>shared.onDecideAdminInvitation(invitation.id,"rejected",invitation.accountUserId)}><GuiCopy id="copy0639.0" /></button><button data-gui-copy="copy0640" className="primary" onClick={()=>{if(window.confirm(`Accepter ${invitation.name} comme ${invitation.role} ?`))shared.onDecideAdminInvitation(invitation.id,"accepted",invitation.accountUserId)}}><GuiCopy id="copy0640.0" /></button></>:<small data-gui-copy="copy0641"><GuiCopy id="copy0641.0" /></small>}<button data-gui-copy="copy0642" className="danger-action" onClick={()=>setDeleteTarget({kind:"invitation",id:invitation.id,name:invitation.name})}><GuiCopy id="copy0642.0" /></button></span></article>)}</div>}{pendingUsers.length>0&&<div className="platform-user-list">{pendingUsers.map(user=><article key={user.id}><i>{user.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i><div><b>{user.name}</b><small>{user.eurekaEmail||user.email} · Compte sans rôle actif</small></div><em data-gui-copy="copy0643"><GuiCopy id="copy0643.0" /></em><button data-gui-copy="copy0644" onClick={()=>{setAssignmentTarget(user);setAssignmentTrade(shared.trades[0]?.id||"")}}><GuiCopy id="copy0644.0" /></button><button data-gui-copy="copy0645" className="danger-action" onClick={()=>setDeleteTarget({kind:"user",id:user.id,name:user.name})}><GuiCopy id="copy0645.0" /></button></article>)}</div>}</section>}
+  {createOpen&&<div className="modal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="modal trade-modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0646"><GuiCopy id="copy0646.0" /></span><h2 data-gui-copy="copy0647"><GuiCopy id="copy0647.0" /></h2></div><button data-gui-copy="copy0648" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0648.0" /></button></div><label data-gui-copy="copy1317"><GuiCopy id="copy1317.0" /><input autoFocus value={tradeName} onChange={e=>setTradeName(e.target.value)}/></label><p data-gui-copy="copy0649"><GuiCopy id="copy0649.0" /></p><div className="modal-actions"><button data-gui-copy="copy0650" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0650.0" /></button><button data-gui-copy="copy0651" className="primary" disabled={!tradeName.trim()} onClick={()=>{shared.onCreateTrade(tradeName.trim());setCreateOpen(false)}}><GuiCopy id="copy0651.0" /></button></div></section></div>}
   {adminAccountOpen&&<div className="modal-backdrop" onMouseDown={()=>{if(!accountSaving)setAdminAccountOpen(false)}}><form className="modal mvp-small-modal" onMouseDown={event=>event.stopPropagation()} onSubmit={event=>void createAdminAccount(event)}>
-    <div className="modal-head"><div><span>ADMIN EURÊKA</span><h2>Créer un compte Admin métier</h2></div><button type="button" disabled={accountSaving} onClick={()=>setAdminAccountOpen(false)}>×</button></div>
-    {createdAccount?<><p>Compte créé : <b>{createdAccount}</b>. Transmettez le mot de passe temporaire de manière sécurisée, puis attribuez un métier depuis la liste des utilisateurs.</p><div className="modal-actions"><button type="button" onClick={()=>setAdminAccountOpen(false)}>Fermer</button></div></>:<>
-      <label>Prénom<input required maxLength={60} value={firstName} onChange={event=>{setFirstName(event.target.value);setLocalPart(suggestLocalPart(event.target.value,lastName))}}/></label>
-      <label>Nom<input required maxLength={60} value={lastName} onChange={event=>{setLastName(event.target.value);setLocalPart(suggestLocalPart(firstName,event.target.value))}}/></label>
-      <label>Adresse postale<input required maxLength={500} value={postalAddress} onChange={event=>setPostalAddress(event.target.value)}/></label>
-      <label>Adresse e-mail<input required maxLength={64} pattern="[a-z0-9]+(([.]|_|-)[a-z0-9]+)*" value={localPart} onChange={event=>setLocalPart(event.target.value.toLowerCase())}/><small>@eureka-group.ch</small></label>
-      <label>Mot de passe temporaire<input required type="password" autoComplete="new-password" minLength={10} maxLength={128} value={accountPassword} onChange={event=>setAccountPassword(event.target.value)}/><small>10 caractères minimum, dont un chiffre. À transmettre personnellement.</small></label>
+    <div className="modal-head"><div><span data-gui-copy="copy0652"><GuiCopy id="copy0652.0" /></span><h2 data-gui-copy="copy0653"><GuiCopy id="copy0653.0" /></h2></div><button data-gui-copy="copy0654" type="button" disabled={accountSaving} onClick={()=>setAdminAccountOpen(false)}><GuiCopy id="copy0654.0" /></button></div>
+    {createdAccount?<><p>Compte créé : <b>{createdAccount}</b>. Transmettez le mot de passe temporaire de manière sécurisée, puis attribuez un métier depuis la liste des utilisateurs.</p><div className="modal-actions"><button data-gui-copy="copy0655" type="button" onClick={()=>setAdminAccountOpen(false)}><GuiCopy id="copy0655.0" /></button></div></>:<>
+      <label data-gui-copy="copy1318"><GuiCopy id="copy1318.0" /><input required maxLength={60} value={firstName} onChange={event=>{setFirstName(event.target.value);setLocalPart(suggestLocalPart(event.target.value,lastName))}}/></label>
+      <label data-gui-copy="copy1319"><GuiCopy id="copy1319.0" /><input required maxLength={60} value={lastName} onChange={event=>{setLastName(event.target.value);setLocalPart(suggestLocalPart(firstName,event.target.value))}}/></label>
+      <label data-gui-copy="copy1320"><GuiCopy id="copy1320.0" /><input required maxLength={500} value={postalAddress} onChange={event=>setPostalAddress(event.target.value)}/></label>
+      <label data-gui-copy="copy1321"><GuiCopy id="copy1321.0" /><input required maxLength={64} pattern="[a-z0-9]+(([.]|_|-)[a-z0-9]+)*" value={localPart} onChange={event=>setLocalPart(event.target.value.toLowerCase())}/><small data-gui-copy="copy0656"><GuiCopy id="copy0656.0" /></small></label>
+      <label data-gui-copy="copy1322"><GuiCopy id="copy1322.0" /><input required type="password" autoComplete="new-password" minLength={10} maxLength={128} value={accountPassword} onChange={event=>setAccountPassword(event.target.value)}/><small data-gui-copy="copy0657"><GuiCopy id="copy0657.0" /></small></label>
       {accountError&&<p role="alert">{accountError}</p>}
-      <div className="modal-actions"><button type="button" disabled={accountSaving} onClick={()=>setAdminAccountOpen(false)}>Annuler</button><button className="primary" type="submit" disabled={accountSaving||!firstName.trim()||!lastName.trim()||!postalAddress.trim()||!localPart||accountPassword.length<10||!/\d/.test(accountPassword)}>{accountSaving?"Création…":"Créer le compte"}</button></div>
+      <div className="modal-actions"><button data-gui-copy="copy0658" type="button" disabled={accountSaving} onClick={()=>setAdminAccountOpen(false)}><GuiCopy id="copy0658.0" /></button><button data-gui-copy="copy0659" className="primary" type="submit" disabled={accountSaving||!firstName.trim()||!lastName.trim()||!postalAddress.trim()||!localPart||accountPassword.length<10||!/\d/.test(accountPassword)}>{accountSaving?<GuiCopy id="copy0659.0" />:<GuiCopy id="copy0659.1" />}</button></div>
     </>}
   </form></div>}
-  {inviteOpen&&<div className="modal-backdrop" onMouseDown={()=>setInviteOpen(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>INVITATION SÉCURISÉE</span><h2>Inviter un responsable</h2></div><button onClick={()=>setInviteOpen(false)}>×</button></div><label>Nom<input value={adminName} onChange={e=>setAdminName(e.target.value)}/></label><label>Adresse e-mail<input type="email" value={adminEmail} onChange={e=>setAdminEmail(e.target.value)}/></label><label>Rôle<select value={inviteRole} onChange={e=>setInviteRole(e.target.value)}><option value="admin_eureka">Admin global</option></select></label>{inviteRole==="admin_metier"&&<label>Métier<select value={inviteTrade} onChange={e=>setInviteTrade(e.target.value)}>{shared.trades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label>}<div className="modal-actions"><button onClick={()=>setInviteOpen(false)}>Annuler</button><button className="primary" disabled={!adminName.trim()||!adminEmail.includes("@")||(inviteRole==="admin_metier"&&!inviteTrade)} onClick={()=>{shared.onInviteAdmin({displayName:adminName.trim(),email:adminEmail.trim(),role:inviteRole,tradeId:inviteRole==="admin_metier"?inviteTrade:undefined});setInviteOpen(false)}}>Créer l’invitation</button></div></section></div>}
-  {selectedTrade&&<div className="modal-backdrop" onMouseDown={()=>{setSelectedTrade(null);setSelectedTradeTab("admins")}}><section className="modal trade-modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>FICHE MÉTIER</span><h2>{selectedTrade.name}</h2></div><button onClick={()=>{setSelectedTrade(null);setSelectedTradeTab("admins")}}>×</button></div><div className="trade-modal-tabs"><button className={selectedTradeTab==="admins"?"active":""} onClick={()=>setSelectedTradeTab("admins")}>Admins métier</button><button className={selectedTradeTab==="invitations"?"active":""} onClick={()=>setSelectedTradeTab("invitations")}>Invitations</button></div>{selectedTradeTab==="admins"&&<div><h3>Admins métier actifs</h3>{shared.users.filter(user=>user.tradeId===selectedTrade.id&&user.role==="Admin métier").map(user=><p key={user.id}><b>{user.name}</b><br/><small>{user.eurekaEmail||user.email}</small></p>)}{!shared.users.some(user=>user.tradeId===selectedTrade.id&&user.role==="Admin métier")&&<p>Aucun Admin métier actif.</p>}</div>}{selectedTradeTab==="invitations"&&<div><h3>Invitations en attente</h3>{shared.adminInvitations.filter(invitation=>invitation.tradeId===selectedTrade.id).map(invitation=><p key={invitation.id}><b>{invitation.name}</b><br/><small>{invitation.email}</small></p>)}{!shared.adminInvitations.some(invitation=>invitation.tradeId===selectedTrade.id)&&<p>Aucune invitation en attente.</p>}</div>}</section></div>}
-  {assignmentTarget&&<div className="modal-backdrop" onMouseDown={()=>setAssignmentTarget(null)}><section className="modal trade-modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>ATTRIBUTION ADMINISTRATIVE</span><h2>Nommer {assignmentTarget.name}</h2></div><button onClick={()=>setAssignmentTarget(null)}>×</button></div><label>Métier obligatoire<select value={assignmentTrade} onChange={e=>setAssignmentTrade(e.target.value)}>{shared.trades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><div className="modal-actions"><button onClick={()=>setAssignmentTarget(null)}>Annuler</button><button className="primary" disabled={!assignmentTrade} onClick={()=>{shared.onAssignAdmin(assignmentTarget.id,assignmentTrade);setAssignmentTarget(null)}}>Nommer Admin métier</button></div></section></div>}
-  {deleteTarget&&<div className="modal-backdrop" onMouseDown={()=>setDeleteTarget(null)}><section className="modal mvp-small-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>CONFIRMATION REQUISE</span><h2 id="delete-title">Supprimer {deleteTarget.kind==="user"?"l’utilisateur":deleteTarget.kind==="trade"?"le métier":"l’invitation"}</h2></div><button aria-label="Fermer" onClick={()=>setDeleteTarget(null)}>×</button></div><p><b>{deleteTarget.name}</b></p><p>Cette suppression peut être irréversible. Les données importantes ou encore utilisées bloqueront automatiquement l’opération.</p><div className="modal-actions"><button onClick={()=>setDeleteTarget(null)}>Annuler</button><button className="danger-confirm" onClick={()=>{if(deleteTarget.kind==="user")shared.onDeleteUser(deleteTarget.id);else if(deleteTarget.kind==="trade")shared.onDeleteTrade(deleteTarget.id);else shared.onDeleteAdminInvitation(deleteTarget.id);setDeleteTarget(null)}}>Confirmer la suppression</button></div></section></div>}
+  {inviteOpen&&<div className="modal-backdrop" onMouseDown={()=>setInviteOpen(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0660"><GuiCopy id="copy0660.0" /></span><h2 data-gui-copy="copy0661"><GuiCopy id="copy0661.0" /></h2></div><button data-gui-copy="copy0662" onClick={()=>setInviteOpen(false)}><GuiCopy id="copy0662.0" /></button></div><label data-gui-copy="copy1323"><GuiCopy id="copy1323.0" /><input value={adminName} onChange={e=>setAdminName(e.target.value)}/></label><label data-gui-copy="copy1324"><GuiCopy id="copy1324.0" /><input type="email" value={adminEmail} onChange={e=>setAdminEmail(e.target.value)}/></label><label data-gui-copy="copy1325"><GuiCopy id="copy1325.0" /><select value={inviteRole} onChange={e=>setInviteRole(e.target.value)}><option value="admin_eureka">Admin global</option></select></label>{inviteRole==="admin_metier"&&<label data-gui-copy="copy1326"><GuiCopy id="copy1326.0" /><select value={inviteTrade} onChange={e=>setInviteTrade(e.target.value)}>{shared.trades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label>}<div className="modal-actions"><button data-gui-copy="copy0663" onClick={()=>setInviteOpen(false)}><GuiCopy id="copy0663.0" /></button><button data-gui-copy="copy0664" className="primary" disabled={!adminName.trim()||!adminEmail.includes("@")||(inviteRole==="admin_metier"&&!inviteTrade)} onClick={()=>{shared.onInviteAdmin({displayName:adminName.trim(),email:adminEmail.trim(),role:inviteRole,tradeId:inviteRole==="admin_metier"?inviteTrade:undefined});setInviteOpen(false)}}><GuiCopy id="copy0664.0" /></button></div></section></div>}
+  {selectedTrade&&<div className="modal-backdrop" onMouseDown={()=>{setSelectedTrade(null);setSelectedTradeTab("admins")}}><section className="modal trade-modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0665"><GuiCopy id="copy0665.0" /></span><h2>{selectedTrade.name}</h2></div><button data-gui-copy="copy0666" onClick={()=>{setSelectedTrade(null);setSelectedTradeTab("admins")}}><GuiCopy id="copy0666.0" /></button></div><div className="trade-modal-tabs"><button data-gui-copy="copy0667" className={selectedTradeTab==="admins"?"active":""} onClick={()=>setSelectedTradeTab("admins")}><GuiCopy id="copy0667.0" /></button><button data-gui-copy="copy0668" className={selectedTradeTab==="invitations"?"active":""} onClick={()=>setSelectedTradeTab("invitations")}><GuiCopy id="copy0668.0" /></button></div>{selectedTradeTab==="admins"&&<div><h3 data-gui-copy="copy0669"><GuiCopy id="copy0669.0" /></h3>{shared.users.filter(user=>user.tradeId===selectedTrade.id&&user.role==="Admin métier").map(user=><p key={user.id}><b>{user.name}</b><br/><small>{user.eurekaEmail||user.email}</small></p>)}{!shared.users.some(user=>user.tradeId===selectedTrade.id&&user.role==="Admin métier")&&<p data-gui-copy="copy0670"><GuiCopy id="copy0670.0" /></p>}</div>}{selectedTradeTab==="invitations"&&<div><h3 data-gui-copy="copy0671"><GuiCopy id="copy0671.0" /></h3>{shared.adminInvitations.filter(invitation=>invitation.tradeId===selectedTrade.id).map(invitation=><p key={invitation.id}><b>{invitation.name}</b><br/><small>{invitation.email}</small></p>)}{!shared.adminInvitations.some(invitation=>invitation.tradeId===selectedTrade.id)&&<p data-gui-copy="copy0672"><GuiCopy id="copy0672.0" /></p>}</div>}</section></div>}
+  {assignmentTarget&&<div className="modal-backdrop" onMouseDown={()=>setAssignmentTarget(null)}><section className="modal trade-modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0673"><GuiCopy id="copy0673.0" /></span><h2>Nommer {assignmentTarget.name}</h2></div><button data-gui-copy="copy0674" onClick={()=>setAssignmentTarget(null)}><GuiCopy id="copy0674.0" /></button></div><label data-gui-copy="copy1327"><GuiCopy id="copy1327.0" /><select value={assignmentTrade} onChange={e=>setAssignmentTrade(e.target.value)}>{shared.trades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><div className="modal-actions"><button data-gui-copy="copy0675" onClick={()=>setAssignmentTarget(null)}><GuiCopy id="copy0675.0" /></button><button data-gui-copy="copy0676" className="primary" disabled={!assignmentTrade} onClick={()=>{shared.onAssignAdmin(assignmentTarget.id,assignmentTrade);setAssignmentTarget(null)}}><GuiCopy id="copy0676.0" /></button></div></section></div>}
+  {deleteTarget&&<div className="modal-backdrop" onMouseDown={()=>setDeleteTarget(null)}><section className="modal mvp-small-modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0677"><GuiCopy id="copy0677.0" /></span><h2 id="delete-title">Supprimer {deleteTarget.kind==="user"?"l’utilisateur":deleteTarget.kind==="trade"?"le métier":"l’invitation"}</h2></div><button data-gui-copy="copy0678" aria-label="Fermer" onClick={()=>setDeleteTarget(null)}><GuiCopy id="copy0678.0" /></button></div><p><b>{deleteTarget.name}</b></p><p data-gui-copy="copy0679"><GuiCopy id="copy0679.0" /></p><div className="modal-actions"><button data-gui-copy="copy0680" onClick={()=>setDeleteTarget(null)}><GuiCopy id="copy0680.0" /></button><button data-gui-copy="copy0681" className="danger-confirm" onClick={()=>{if(deleteTarget.kind==="user")shared.onDeleteUser(deleteTarget.id);else if(deleteTarget.kind==="trade")shared.onDeleteTrade(deleteTarget.id);else shared.onDeleteAdminInvitation(deleteTarget.id);setDeleteTarget(null)}}><GuiCopy id="copy0681.0" /></button></div></section></div>}
   </div>;
 }
 
-function MembershipRequestsBoard({ shared }: { shared:MvpSharedProps }) { const [selected,setSelected]=useState<MembershipRequest|null>(null); const list=shared.membershipRequests.filter(request=>request.tradeId===shared.currentUser.tradeId); const decide=(decision:"accepted"|"rejected"|"needs_information")=>{if(!selected)return;shared.onDecideMembership(selected.id,decision);setSelected(null)}; return <section className="mvp-workspace"><div className="mvp-board-head"><div><span>ADHÉSIONS EN ATTENTE</span><h3>Demandes d’adhésion</h3><p>{shared.currentUser.tradeName}</p></div></div><div className="mvp-card-grid">{list.length?list.map(request=><button key={request.id} onClick={()=>setSelected(request)}><span>{request.requestedRole.toUpperCase()}</span><h3>{request.name}</h3><em>Consulter la demande →</em></button>):<p className="mvp-empty">Aucune demande en attente pour ce métier.</p>}</div>{selected&&<div className="project-overlay" onMouseDown={()=>setSelected(null)}><section className="project-popup mvp-form-popup" onMouseDown={e=>e.stopPropagation()}><div className="project-popup-head"><div><span>DEMANDE D’ADHÉSION</span><h2>{selected.name}</h2></div><button className="project-close" onClick={()=>setSelected(null)}>×</button></div><div className="project-popup-body"><div className="mvp-received"><article><small>TYPE DEMANDÉ</small><b>{selected.requestedRole}</b></article><article><small>MÉTIER</small><b>{selected.tradeName}</b></article><article><small>DOCUMENT TRANSMIS</small><a href={selected.document.url} target="_blank" rel="noreferrer">{selected.document.fileName}</a></article></div><div className="modal-actions"><button onClick={()=>decide("rejected")}>Refuser</button><button onClick={()=>decide("needs_information")}>Demander un complément</button><button className="primary" onClick={()=>decide("accepted")}>Confirmer l’adhésion</button></div></div></section></div>}</section> }
+function MembershipRequestsBoard({ shared }: { shared:MvpSharedProps }) { const [selected,setSelected]=useState<MembershipRequest|null>(null); const list=shared.membershipRequests.filter(request=>request.tradeId===shared.currentUser.tradeId); const decide=(decision:"accepted"|"rejected"|"needs_information")=>{if(!selected)return;shared.onDecideMembership(selected.id,decision);setSelected(null)}; return <section className="mvp-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0682"><GuiCopy id="copy0682.0" /></span><h3 data-gui-copy="copy0683"><GuiCopy id="copy0683.0" /></h3><p>{shared.currentUser.tradeName}</p></div></div><div className="mvp-card-grid">{list.length?list.map(request=><button key={request.id} onClick={()=>setSelected(request)}><span>{request.requestedRole.toUpperCase()}</span><h3>{request.name}</h3><em data-gui-copy="copy0684"><GuiCopy id="copy0684.0" /></em></button>):<p data-gui-copy="copy0685" className="mvp-empty"><GuiCopy id="copy0685.0" /></p>}</div>{selected&&<div className="project-overlay" onMouseDown={()=>setSelected(null)}><section className="project-popup mvp-form-popup" onMouseDown={e=>e.stopPropagation()}><div className="project-popup-head"><div><span data-gui-copy="copy0686"><GuiCopy id="copy0686.0" /></span><h2>{selected.name}</h2></div><button data-gui-copy="copy0687" className="project-close" onClick={()=>setSelected(null)}><GuiCopy id="copy0687.0" /></button></div><div className="project-popup-body"><div className="mvp-received"><article><small data-gui-copy="copy0688"><GuiCopy id="copy0688.0" /></small><b>{selected.requestedRole}</b></article><article><small data-gui-copy="copy0689"><GuiCopy id="copy0689.0" /></small><b>{selected.tradeName}</b></article><article><small data-gui-copy="copy0690"><GuiCopy id="copy0690.0" /></small><a href={selected.document.url} target="_blank" rel="noreferrer">{selected.document.fileName}</a></article></div><div className="modal-actions"><button data-gui-copy="copy0691" onClick={()=>decide("rejected")}><GuiCopy id="copy0691.0" /></button><button data-gui-copy="copy0692" onClick={()=>decide("needs_information")}><GuiCopy id="copy0692.0" /></button><button data-gui-copy="copy0693" className="primary" onClick={()=>decide("accepted")}><GuiCopy id="copy0693.0" /></button></div></div></section></div>}</section> }
 
 function MandataireApplicationsBoard({ shared }: { shared:MvpSharedProps }) {
   const [selected,setSelected]=useState<AcceptedProject|null>(null);
@@ -3292,18 +3284,18 @@ function MandataireApplicationsBoard({ shared }: { shared:MvpSharedProps }) {
   const available=shared.acceptedProjects.filter(project=>project.tradeId===shared.currentUser.tradeId&&project.mandataireId===shared.currentUser.id&&(project.status==="À attribuer"||project.status==="Publié"));
   const candidates=selected?shared.applications.filter(application=>application.projectId===selected.id&&application.tradeId===selected.tradeId).map(application=>shared.users.find(user=>user.id===application.freelancerId&&user.tradeId===selected.tradeId)).filter(Boolean) as PlatformUser[]:[];
   const confirmSelection=()=>{if(!selected||!candidateToConfirm)return;shared.onSelectFreelancer(selected.id,candidateToConfirm.id);setCandidateToConfirm(null);setSelected(null)};
-  return <section className="mvp-workspace"><div className="mvp-board-head"><div><span>PROJETS PUBLIÉS</span><h3>Postulations</h3><p>Consultez les freelances ayant candidaté avant le démarrage du projet.</p></div></div><div className="mvp-card-grid">{available.length?available.map(project=><button key={project.id} onClick={()=>setSelected(project)}><span>{project.id}</span><h3>{project.title}</h3><em>{shared.applications.filter(application=>application.projectId===project.id&&application.tradeId===project.tradeId).length} / 3 candidatures</em></button>):<p className="mvp-empty">Aucun projet en attente d’attribution.</p>}</div>{selected&&<div className="project-overlay" onMouseDown={()=>setSelected(null)}><section className="project-popup mvp-form-popup" onMouseDown={e=>e.stopPropagation()}><div className="project-popup-head"><div><span>POSTULATIONS · {selected.id}</span><h2>{selected.title}</h2></div><button className="project-close" onClick={()=>setSelected(null)}>×</button></div><div className="project-popup-body"><div className="candidate-list">{candidates.length?candidates.map(candidate=><article key={candidate.id}><div><b>{candidate.name}</b><small>Freelance</small></div><span>Classe {candidate.projectClass}</span><span>{candidate.credits} crédits</span><span>{candidate.note?.toLocaleString("fr-CH")} ★</span><button className="primary" onClick={()=>setCandidateToConfirm(candidate)}>Sélectionner ce freelance</button></article>):<p className="mvp-empty">Aucune candidature pour le moment.</p>}</div></div></section></div>}{candidateToConfirm&&<div className="modal-backdrop" onMouseDown={()=>setCandidateToConfirm(null)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>ATTRIBUTION DE LA MISSION</span><h2>Confirmer la sélection</h2></div><button onClick={()=>setCandidateToConfirm(null)}>×</button></div><p>Sélectionner <b>{candidateToConfirm.name}</b> et démarrer le projet ?</p><div className="modal-actions"><button onClick={()=>setCandidateToConfirm(null)}>Annuler</button><button className="primary" onClick={confirmSelection}>Confirmer et démarrer</button></div></section></div>}</section>
+  return <section className="mvp-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0694"><GuiCopy id="copy0694.0" /></span><h3 data-gui-copy="copy0695"><GuiCopy id="copy0695.0" /></h3><p data-gui-copy="copy0696"><GuiCopy id="copy0696.0" /></p></div></div><div className="mvp-card-grid">{available.length?available.map(project=><button key={project.id} onClick={()=>setSelected(project)}><span>{project.id}</span><h3>{project.title}</h3><em>{shared.applications.filter(application=>application.projectId===project.id&&application.tradeId===project.tradeId).length} / 3 candidatures</em></button>):<p data-gui-copy="copy0697" className="mvp-empty"><GuiCopy id="copy0697.0" /></p>}</div>{selected&&<div className="project-overlay" onMouseDown={()=>setSelected(null)}><section className="project-popup mvp-form-popup" onMouseDown={e=>e.stopPropagation()}><div className="project-popup-head"><div><span>POSTULATIONS · {selected.id}</span><h2>{selected.title}</h2></div><button data-gui-copy="copy0698" className="project-close" onClick={()=>setSelected(null)}><GuiCopy id="copy0698.0" /></button></div><div className="project-popup-body"><div className="candidate-list">{candidates.length?candidates.map(candidate=><article key={candidate.id}><div><b>{candidate.name}</b><small data-gui-copy="copy0699"><GuiCopy id="copy0699.0" /></small></div><span>Classe {candidate.projectClass}</span><span>{candidate.credits} crédits</span><span>{candidate.note?.toLocaleString("fr-CH")} ★</span><button data-gui-copy="copy0700" className="primary" onClick={()=>setCandidateToConfirm(candidate)}><GuiCopy id="copy0700.0" /></button></article>):<p data-gui-copy="copy0701" className="mvp-empty"><GuiCopy id="copy0701.0" /></p>}</div></div></section></div>}{candidateToConfirm&&<div className="modal-backdrop" onMouseDown={()=>setCandidateToConfirm(null)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0702"><GuiCopy id="copy0702.0" /></span><h2 data-gui-copy="copy0703"><GuiCopy id="copy0703.0" /></h2></div><button data-gui-copy="copy0704" onClick={()=>setCandidateToConfirm(null)}><GuiCopy id="copy0704.0" /></button></div><p>Sélectionner <b>{candidateToConfirm.name}</b> et démarrer le projet ?</p><div className="modal-actions"><button data-gui-copy="copy0705" onClick={()=>setCandidateToConfirm(null)}><GuiCopy id="copy0705.0" /></button><button data-gui-copy="copy0706" className="primary" onClick={confirmSelection}><GuiCopy id="copy0706.0" /></button></div></section></div>}</section>
 }
 
 function InvoiceBoard({ invoices, onStatus }: { invoices:Invoice[]; onStatus:(id:string,status:string)=>void }) {
   const labels:Record<string,string>={to_invoice:"À facturer",invoice_sent:"Facture envoyée",payment_pending:"Paiement en attente",paid:"Payé",overdue:"En retard",cancelled:"Annulé"};
   const next:Record<string,{value:string;label:string}[]>={to_invoice:[{value:"invoice_sent",label:"Confirmer l’envoi"},{value:"cancelled",label:"Annuler"}],invoice_sent:[{value:"payment_pending",label:"Mettre en attente"},{value:"paid",label:"Confirmer le paiement"}],payment_pending:[{value:"paid",label:"Confirmer le paiement"},{value:"overdue",label:"Signaler en retard"}],overdue:[{value:"paid",label:"Confirmer le paiement"}]};
-  return <section className="mvp-workspace"><div className="mvp-board-head"><div><span>FACTURATION MANUELLE</span><h3>Virements bancaires</h3><p>Aucun paiement n’est déclaré automatiquement. La confirmation reste réservée à l’administration autorisée.</p></div></div><div className="mvp-card-grid">{invoices.length?invoices.map(invoice=><article key={invoice.id}><span>{invoice.reference}</span><h3>{invoice.projectTitle}</h3><p>CHF {invoice.amount.toLocaleString("fr-CH",{minimumFractionDigits:2})}</p><em>{labels[invoice.status]||invoice.status}</em><footer>{(next[invoice.status]||[]).map(action=><button key={action.value} className={action.value==="paid"?"primary":""} onClick={()=>{if(window.confirm(`${action.label} pour ${invoice.reference} ?`))onStatus(invoice.id,action.value)}}>{action.label}</button>)}</footer></article>):<p className="mvp-empty">Aucune facture à traiter.</p>}</div></section>;
+  return <section className="mvp-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0707"><GuiCopy id="copy0707.0" /></span><h3 data-gui-copy="copy0708"><GuiCopy id="copy0708.0" /></h3><p data-gui-copy="copy0709"><GuiCopy id="copy0709.0" /></p></div></div><div className="mvp-card-grid">{invoices.length?invoices.map(invoice=><article key={invoice.id}><span>{invoice.reference}</span><h3>{invoice.projectTitle}</h3><p>CHF {invoice.amount.toLocaleString("fr-CH",{minimumFractionDigits:2})}</p><em>{labels[invoice.status]||invoice.status}</em><footer>{(next[invoice.status]||[]).map(action=><button key={action.value} className={action.value==="paid"?"primary":""} onClick={()=>{if(window.confirm(`${action.label} pour ${invoice.reference} ?`))onStatus(invoice.id,action.value)}}>{action.label}</button>)}</footer></article>):<p data-gui-copy="copy0710" className="mvp-empty"><GuiCopy id="copy0710.0" /></p>}</div></section>;
 }
 
-function SpecialistSettingsBoard({ settings,onSave,onValidate,canValidate }: {settings:TradeSetting[];onSave:(key:string,value:string,submit:boolean)=>void;onValidate:(id:string)=>void;canValidate:boolean}){const[key,setKey]=useState("");const[value,setValue]=useState("");return <section className="mvp-workspace"><div className="mvp-board-head"><div><span>RÉFÉRENTIEL MÉTIER</span><h3>Paramètres du métier</h3><p>Les règles préparées restent en brouillon ou sont soumises à validation de l’Admin Métier.</p></div></div><div className="mvp-card-grid">{settings.map(setting=><article key={setting.id}><span>{setting.status.toUpperCase()}</span><h3>{setting.key}</h3><p>{setting.value}</p>{canValidate&&setting.status==="submitted"&&<button className="primary" onClick={()=>onValidate(setting.id)}>Valider ce paramètre</button>}</article>)}</div><div className="account-fields"><label>Nom du paramètre<input value={key} onChange={e=>setKey(e.target.value)} placeholder="Ex. Coefficient de difficulté"/></label><label>Valeur ou règle<textarea value={value} onChange={e=>setValue(e.target.value)} placeholder="Décrire la règle validable"/></label><div className="modal-actions"><button disabled={!key.trim()||!value.trim()} onClick={()=>{onSave(key,value,false);setKey("");setValue("")}}>Enregistrer le brouillon</button><button className="primary" disabled={!key.trim()||!value.trim()} onClick={()=>{onSave(key,value,true);setKey("");setValue("")}}>Soumettre à validation</button></div></div></section>}
+function SpecialistSettingsBoard({ settings,onSave,onValidate,canValidate }: {settings:TradeSetting[];onSave:(key:string,value:string,submit:boolean)=>void;onValidate:(id:string)=>void;canValidate:boolean}){const[key,setKey]=useState("");const[value,setValue]=useState("");return <section className="mvp-workspace"><div className="mvp-board-head"><div><span data-gui-copy="copy0711"><GuiCopy id="copy0711.0" /></span><h3 data-gui-copy="copy0712"><GuiCopy id="copy0712.0" /></h3><p data-gui-copy="copy0713"><GuiCopy id="copy0713.0" /></p></div></div><div className="mvp-card-grid">{settings.map(setting=><article key={setting.id}><span>{setting.status.toUpperCase()}</span><h3>{setting.key}</h3><p>{setting.value}</p>{canValidate&&setting.status==="submitted"&&<button data-gui-copy="copy0714" className="primary" onClick={()=>onValidate(setting.id)}><GuiCopy id="copy0714.0" /></button>}</article>)}</div><div className="account-fields"><label data-gui-copy="copy1328"><GuiCopy id="copy1328.0" /><input value={key} onChange={e=>setKey(e.target.value)} placeholder="Ex. Coefficient de difficulté"/></label><label data-gui-copy="copy1329"><GuiCopy id="copy1329.0" /><textarea value={value} onChange={e=>setValue(e.target.value)} placeholder="Décrire la règle validable"/></label><div className="modal-actions"><button data-gui-copy="copy0715" disabled={!key.trim()||!value.trim()} onClick={()=>{onSave(key,value,false);setKey("");setValue("")}}><GuiCopy id="copy0715.0" /></button><button data-gui-copy="copy0716" className="primary" disabled={!key.trim()||!value.trim()} onClick={()=>{onSave(key,value,true);setKey("");setValue("")}}><GuiCopy id="copy0716.0" /></button></div></div></section>}
 
-function SectionPage({ active, onNavigate, shared }: { active: string; onNavigate?: (section: string) => void; shared: MvpSharedProps }) {
+function SectionPage({ active, onNavigate, shared, adminQuickAccesses, setAdminQuickAccesses }: { active: string; onNavigate?: (section: string) => void; shared: MvpSharedProps; adminQuickAccesses: string[]; setAdminQuickAccesses: React.Dispatch<React.SetStateAction<string[]>> }) {
   const data = sectionContent[active] || (active === "Partage Mandataire" ? { intro: "Gérer les documents mis à disposition des mandataires.", stats: [], items: [] } : active === "Demandes d’adhésion" ? {intro:"Valider les nouveaux freelances et mandataires de votre métier.",stats:[],items:[]} : sectionContent["Projets"]);
   const [filter, setFilter] = useState("Tous");
   const [shareCategory, setShareCategory] = useState<string | null>(null);
@@ -3318,14 +3310,16 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
     meta: string;
     tag: string;
   } | null>(null);
-  const [selectedDirectoryName, setSelectedDirectoryName] = useState<string | null>(null);
+  const [selectedDirectoryId, setSelectedDirectoryId] = useState<string | null>(null);
+  const [memberAccessError,setMemberAccessError]=useState("");
+  const [memberAccessSaving,setMemberAccessSaving]=useState(false);
   const [memberOpen,setMemberOpen]=useState(false);const [memberName,setMemberName]=useState("");const [memberPassword,setMemberPassword]=useState("");
   const [projectTab, setProjectTab] = useState("Vue d’ensemble");
-  const [adminQuickAccesses, setAdminQuickAccesses] = useState(["Projets", "Demandes de devis", "Freelances"]);
   useEffect(() => {
     setFilter("Tous");
     setShareCategory(null);
-    setSelectedDirectoryName(null);
+    setSelectedDirectoryId(null);
+    setMemberAccessError("");
   }, [active]);
   const isShare = false;
   const mvpShareAudience = active === "Partage freelance" ? "freelance" : active === "Partage Mandataire" ? "mandataire" : null;
@@ -3336,9 +3330,10 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
   const quoteBoard = active === "Demandes de devis";
   const statisticsBoard = active === "Statistiques métier";
   const directoryRole: PlatformRole | null = active === "Freelances" ? "Freelance" : active === "Mandataires" ? "Mandataire" : null;
-  const directoryUsers = directoryRole ? shared.users.filter(user=>user.role===directoryRole&&user.tradeId===shared.currentUser.tradeId) : [];
-  const directoryItems = directoryUsers.map(user=>({title:user.name,meta:user.role==="Freelance"?`Classe ${user.projectClass || "D"} · ${user.credits ?? 0} crédits`:`${shared.currentUser.tradeName} · Mandataire`,tag:"Actif"}));
-  const selectedDirectoryUser = selectedDirectoryName ? directoryUsers.find(user=>user.name===selectedDirectoryName) : undefined;
+  const directoryUsers = directoryRole ? shared.users.filter(user=>user.role===directoryRole&&user.tradeId===shared.currentUser.tradeId&&(!user.membershipStatus||user.membershipStatus==="active"||user.membershipStatus==="suspended")) : [];
+  const directoryItems = directoryUsers.map(user=>({memberKey:user.membershipId||user.id,title:user.name,meta:user.role==="Freelance"?`Classe ${user.projectClass || "D"} · ${user.credits ?? 0} crédits`:`${shared.currentUser.tradeName} · Mandataire`,tag:user.membershipStatus==="suspended"?"Suspendu":"Actif"}));
+  const selectedDirectoryUser = selectedDirectoryId ? directoryUsers.find(user=>(user.membershipId||user.id)===selectedDirectoryId) : undefined;
+  const selectedDirectoryName=selectedDirectoryUser?.name||null;
   const selectedDirectory = selectedDirectoryName ? directoryProfiles[active]?.[selectedDirectoryName] || (selectedDirectoryUser ? {
     initials:selectedDirectoryUser.name.split(" ").map(part=>part[0]).join("").slice(0,2),
     subtitle:selectedDirectoryUser.role==="Freelance"?`Freelance · Classe ${selectedDirectoryUser.projectClass || "D"}`:"Mandataire",
@@ -3348,6 +3343,26 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
   } : null) : null;
   const [freelanceDraft, setFreelanceDraft] = useState(shared.freelancer);
   useEffect(() => { if (selectedDirectoryUser?.role === "Freelance") setFreelanceDraft({name:selectedDirectoryUser.name,projectClass:selectedDirectoryUser.projectClass || "D",credits:selectedDirectoryUser.credits ?? 0,note:selectedDirectoryUser.note ?? 0}); }, [selectedDirectoryUser]);
+  const changeMemberAccess=async(status:"active"|"suspended"|"archived")=>{
+    if(!selectedDirectoryUser?.membershipId){setMemberAccessError("L’adhésion de ce membre est introuvable.");return}
+    let durationDays:number|undefined;
+    if(status==="suspended"){
+      const duration=window.prompt("Durée de suspension en jours (laisser vide pour une durée indéterminée) :","");
+      if(duration===null)return;
+      if(duration.trim()){
+        if(!/^\d+$/.test(duration.trim())||Number(duration)<1||Number(duration)>3650){setMemberAccessError("Indiquez un nombre entier de jours entre 1 et 3650.");return}
+        durationDays=Number(duration);
+      }
+    }
+    const action=status==="suspended"?`Suspendre l’accès de ${selectedDirectoryUser.name} à ${shared.currentUser.tradeName}${durationDays?` pendant ${durationDays} jour(s)`:" pour une durée indéterminée"} ?`:status==="active"?`Réactiver l’accès de ${selectedDirectoryUser.name} à ${shared.currentUser.tradeName} ?`:`Retirer l’accès de ${selectedDirectoryUser.name} à ${shared.currentUser.tradeName} ? Son compte, ses autres métiers et ses projets transversaux seront conservés.`;
+    if(!window.confirm(action))return;
+    setMemberAccessError("");setMemberAccessSaving(true);
+    try{
+      const result=await shared.onMemberAccess(selectedDirectoryUser.membershipId,status,durationDays);
+      if(!result.ok)setMemberAccessError(result.error||"Modification impossible.");
+      else if(status==="archived")setSelectedDirectoryId(null);
+    }finally{setMemberAccessSaving(false)}
+  };
   const dynamicAdminProjects = active === "Projets" ? shared.acceptedProjects.filter(project=>project.tradeId===shared.currentUser.tradeId).map((project) => ({ title: project.title, meta: `${project.id} · CHF ${project.price.toLocaleString("fr-CH")} · Classe ${project.projectClass}`, tag: project.status })) : [];
   const allItems = isDirectory ? directoryItems : active === "Projets" ? dynamicAdminProjects : [...data.items, ...addedItems.filter((item) => item.section === active)];
   const shareBaseTitles = new Set(allItems.map((item) => item.title));
@@ -3558,8 +3573,8 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
         <i></i>
         {data.intro && <p>{data.intro}</p>}
       </div>
-      {isDirectory&&<div className="mvp-board-head"><div><span>COMPTES DE TEST DU MÉTIER</span><p>Créer un compte directement rattaché à {shared.currentUser.tradeName}.</p></div><button onClick={()=>{setMemberName("");setMemberPassword("");setMemberOpen(true)}}>＋ Créer un compte {active==="Freelances"?"Freelance":"Mandataire"}</button></div>}
-      {memberOpen&&<div className="modal-backdrop" onMouseDown={()=>setMemberOpen(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>COMPTE DE TEST · {shared.currentUser.tradeName.toUpperCase()}</span><h2>Nouveau {active==="Freelances"?"Freelance":"Mandataire"}</h2></div><button onClick={()=>setMemberOpen(false)}>×</button></div><label>Nom complet<input autoFocus value={memberName} onChange={e=>setMemberName(e.target.value)}/></label><label>Mot de passe initial<input type="password" value={memberPassword} onChange={e=>setMemberPassword(e.target.value)}/><small>10 caractères minimum, dont un chiffre.</small></label><div className="modal-actions"><button onClick={()=>setMemberOpen(false)}>Annuler</button><button className="primary" disabled={!memberName.trim()||memberPassword.length<10||!/\d/.test(memberPassword)} onClick={()=>{shared.onCreateMember({name:memberName.trim(),role:active==="Freelances"?"freelance":"mandataire",password:memberPassword});setMemberOpen(false)}}>Créer le compte</button></div></section></div>}
+      {isDirectory&&<div className="mvp-board-head"><div><span data-gui-copy="copy0717"><GuiCopy id="copy0717.0" /></span><p>Créer un compte directement rattaché à {shared.currentUser.tradeName}.</p></div><button onClick={()=>{setMemberName("");setMemberPassword("");setMemberOpen(true)}}>＋ Créer un compte {active==="Freelances"?"Freelance":"Mandataire"}</button></div>}
+      {memberOpen&&<div className="modal-backdrop" onMouseDown={()=>setMemberOpen(false)}><section className="modal mvp-small-modal" onMouseDown={e=>e.stopPropagation()}><div className="modal-head"><div><span>COMPTE DE TEST · {shared.currentUser.tradeName.toUpperCase()}</span><h2>Nouveau {active==="Freelances"?"Freelance":"Mandataire"}</h2></div><button data-gui-copy="copy0718" onClick={()=>setMemberOpen(false)}><GuiCopy id="copy0718.0" /></button></div><label data-gui-copy="copy1330"><GuiCopy id="copy1330.0" /><input autoFocus value={memberName} onChange={e=>setMemberName(e.target.value)}/></label><label data-gui-copy="copy1331"><GuiCopy id="copy1331.0" /><input type="password" value={memberPassword} onChange={e=>setMemberPassword(e.target.value)}/><small data-gui-copy="copy0719"><GuiCopy id="copy0719.0" /></small></label><div className="modal-actions"><button data-gui-copy="copy0720" onClick={()=>setMemberOpen(false)}><GuiCopy id="copy0720.0" /></button><button data-gui-copy="copy0721" className="primary" disabled={!memberName.trim()||memberPassword.length<10||!/\d/.test(memberPassword)} onClick={()=>{shared.onCreateMember({name:memberName.trim(),role:active==="Freelances"?"freelance":"mandataire",password:memberPassword});setMemberOpen(false)}}><GuiCopy id="copy0721.0" /></button></div></section></div>}
       {messagingBoard && <MessagingCenter role="Admin métier" />}
       {calendarBoard && <SimpleCalendar />}
       {quoteBoard && <AdminQuoteFlow quotes={shared.quotes.filter(quote=>quote.tradeId===shared.currentUser.tradeId)} onTransmit={shared.onTransmitQuote} />}
@@ -3568,34 +3583,13 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
       {settingsBoard && (active==="Paramètres métier"?<SpecialistSettingsBoard settings={shared.tradeSettings} onSave={shared.onSaveTradeSetting} onValidate={shared.onValidateTradeSetting} canValidate={shared.currentUser.role==="Admin métier"}/>:<DomainSettingsMvp />)}
       {statisticsBoard && <TradeDashboard />}
       {active === "Accueil" && (
-        <section className="freelance-quick-home admin-quick-home">
-          <div>
-            <span>ACCUEIL PERSONNALISÉ</span>
-            <h3>Mes accès rapides</h3>
-            <p>Ajoutez les raccourcis utiles à la gestion de votre domaine.</p>
-          </div>
-          <div className="freelance-quick-grid">
-            {adminQuickAccesses.map((access) => (
-              <div className="quick-card-wrap" key={access}><button onClick={() => onNavigate?.(access)}><i>↗</i><b>{access}</b><small>Ouvrir cet espace</small></button><button className="quick-remove" aria-label={`Supprimer ${access}`} onClick={()=>setAdminQuickAccesses(current=>current.filter(item=>item!==access))}>×</button></div>
-            ))}
-            <button
-              className="quick-add"
-              onClick={() => {
-                const available = ["Partage freelance", "Partage Mandataire", "Mandataires", "Demandes d’adhésion"].find((item) => !adminQuickAccesses.includes(item));
-                if (available) setAdminQuickAccesses((current) => [...current, available]);
-              }}
-            >
-              <i>＋</i>
-              <b>Ajouter un accès</b>
-              <small>Personnaliser l’accueil</small>
-            </button>
-          </div>
-        </section>
+        <QuickAccessHome accesses={adminQuickAccesses} onNavigate={section=>onNavigate?.(section)} onRemove={section=>setAdminQuickAccesses(current=>current.filter(item=>item!==section))}
+          copy={{heading:"copy0722.0",title:"copy0723.0",icon:"copy0725.0",open:"copy0726.0",remove:"copy0727.0"}} />
       )}
       {mvpShareAudience && <AdminShareFlow audience={mvpShareAudience} folders={mvpShareAudience === "freelance" ? shared.freelanceFolders : shared.mandataireFolders} onCreateFolder={shared.onCreateFolder} onAddFile={shared.onAddSharedFile} />}
       {isShare && !shareCategory && (
         <>
-          <h3 className="notification-title secondary">Choisir une sous-catégorie</h3>
+          <h3 data-gui-copy="copy0731" className="notification-title secondary"><GuiCopy id="copy0731.0" /></h3>
           <div className="simple-tiles share-categories">
             {shareCategories.map((category) => (
               <button key={category.title} onClick={() => setShareCategory(category.title)}>
@@ -3609,7 +3603,7 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
       )}
       {isShare && shareCategory && (
         <div className="simple-filters share-back">
-          <button onClick={() => setShareCategory(null)}>← Sous-catégories</button>
+          <button data-gui-copy="copy0732" onClick={() => setShareCategory(null)}><GuiCopy id="copy0732.0" /></button>
           <strong>{shareCategory}</strong>
         </div>
       )}
@@ -3634,11 +3628,11 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
               const canDownload = shareCategory === "Documents de projets";
               return (
                 <article className="share-document-admin-card" key={item.title}>
-                  <div className="share-document-icon">▤</div>
-                  <span>{canDownload ? "MODÈLE DE PROJET" : "NORME OU STANDARD"}</span>
+                  <div data-gui-copy="copy0733" className="share-document-icon"><GuiCopy id="copy0733.0" /></div>
+                  <span data-gui-copy="copy0734">{canDownload ? <GuiCopy id="copy0734.0" /> : <GuiCopy id="copy0734.1" />}</span>
                   <b>{item.title}</b>
                   <small>{uploaded ? uploaded.meta : item.meta}</small>
-                  <em>{uploaded ? "Fichier disponible" : "Fichier à ajouter"}</em>
+                  <em data-gui-copy="copy0735">{uploaded ? <GuiCopy id="copy0735.0" /> : <GuiCopy id="copy0735.1" />}</em>
                   <footer>
                     <label>
                       {uploaded ? "Remplacer le fichier" : "Uploader le fichier"}
@@ -3661,7 +3655,7 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
               );
             }
             return (
-              <button key={item.title} onClick={() => (active === "Accueil" ? openAdminHomeItem(item.title) : active === "Projets" ? openProject(item) : isDirectory ? setSelectedDirectoryName(item.title) : isShare && "url" in item && typeof item.url === "string" && item.url ? window.open(item.url, "_blank", "noopener,noreferrer") : undefined)}>
+              <button key={"memberKey" in item && typeof item.memberKey==="string" ? item.memberKey : item.title} onClick={() => (active === "Accueil" ? openAdminHomeItem(item.title) : active === "Projets" ? openProject(item) : isDirectory && "memberKey" in item && typeof item.memberKey==="string" ? setSelectedDirectoryId(item.memberKey) : isShare && "url" in item && typeof item.url === "string" && item.url ? window.open(item.url, "_blank", "noopener,noreferrer") : undefined)}>
                 {freelanceClass && <span className="freelance-card-class">{freelanceClass}</span>}
                 {isDirectory && profile && <span className="directory-avatar">{profile.initials}</span>}
                 {active === "Projets" && <span className="project-tile-class">{classification.level.replace("Classe ", "")}</span>}
@@ -3682,9 +3676,7 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
                     <strong className="project-tile-price">{classification.price}</strong>
                     <i>
                       <span>{classification.credits}</span>
-                      <span className="credit-coin" aria-hidden="true">
-                        E
-                      </span>
+                      <span data-gui-copy="copy0736" className="credit-coin" aria-hidden="true"><GuiCopy id="copy0736.0" /></span>
                     </i>
                   </span>
                 )}
@@ -3694,17 +3686,10 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
           })}
         </div>
       )}
-      {active === "Accueil" && (
-        <div className="add-button-row">
-          <button className="circle-add" onClick={() => openAdd()} aria-label="Ajouter un accès rapide">
-            ＋
-          </button>
-        </div>
-      )}
       {isShare && shareCategory && (
         <div className="add-button-row">
           {shareCategory === "Documents de projets" && (
-            <button className="circle-add" onClick={() => openAdd("Documents de projets")} aria-label="Ajouter un nouveau document de projet">＋</button>
+            <button data-gui-copy="copy0738" className="circle-add" onClick={() => openAdd("Documents de projets")} aria-label="Ajouter un nouveau document de projet"><GuiCopy id="copy0738.0" /></button>
           )}
           {shareUploadStatus && <em className="share-upload-status">{shareUploadStatus}</em>}
         </div>
@@ -3714,27 +3699,23 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
           <div className="modal add-modal" onMouseDown={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <span>ADMIN MÉTIER</span>
-                <h2>{isShare ? "Ajouter au partage freelance" : "Ajouter un accès rapide"}</h2>
+                <span data-gui-copy="copy0739"><GuiCopy id="copy0739.0" /></span>
+                <h2 data-gui-copy="copy0740">{isShare ? <GuiCopy id="copy0740.0" /> : <GuiCopy id="copy0740.1" />}</h2>
               </div>
-              <button onClick={() => setAddOpen(false)}>×</button>
+              <button data-gui-copy="copy0741" onClick={() => setAddOpen(false)}><GuiCopy id="copy0741.0" /></button>
             </div>
             {isShare && <input type="hidden" value={newCategory} readOnly />}
-            <label>
-              Nom de l’élément
-              <input autoFocus value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder={isShare ? "Ex. Guide de cotation" : "Ex. Nouvelle section"} />
+            <label data-gui-copy="copy1332"><GuiCopy id="copy1332.0" /><input autoFocus value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder={isShare ? "Ex. Guide de cotation" : "Ex. Nouvelle section"} />
             </label>
             <div className="modal-actions">
-              <button onClick={() => setAddOpen(false)}>Annuler</button>
-              <button className="primary" onClick={confirmAdd}>
-                Ajouter
-              </button>
+              <button data-gui-copy="copy0742" onClick={() => setAddOpen(false)}><GuiCopy id="copy0742.0" /></button>
+              <button data-gui-copy="copy0743" className="primary" onClick={confirmAdd}><GuiCopy id="copy0743.0" /></button>
             </div>
           </div>
         </div>
       )}
       {selectedDirectory && selectedDirectoryName && (
-        <div className="project-overlay" onMouseDown={() => setSelectedDirectoryName(null)}>
+        <div className="project-overlay" onMouseDown={() => !memberAccessSaving&&setSelectedDirectoryId(null)}>
           <section className="project-popup directory-popup" onMouseDown={(e) => e.stopPropagation()}>
             <div className="project-popup-head directory-popup-head">
               <div className="directory-avatar large">{selectedDirectory.initials}</div>
@@ -3743,23 +3724,21 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
                 <h2>{selectedDirectoryName}</h2>
                 <p>{selectedDirectory.subtitle}</p>
               </div>
-              <button className="project-close" onClick={() => setSelectedDirectoryName(null)} aria-label="Fermer la fiche">
-                ×
-              </button>
+              <button data-gui-copy="copy0744" className="project-close" disabled={memberAccessSaving} onClick={() => setSelectedDirectoryId(null)} aria-label="Fermer la fiche"><GuiCopy id="copy0744.0" /></button>
             </div>
             <div className="project-popup-body">
               <div className="directory-status">
-                <span>{selectedDirectory.status}</span>
-                <small>Informations visibles par l’admin métier</small>
+                <span>{selectedDirectoryUser?.membershipStatus==="suspended"?(selectedDirectoryUser.suspendedUntil?`Suspendu jusqu’au ${new Date(selectedDirectoryUser.suspendedUntil).toLocaleDateString("fr-CH")}`:"Suspendu"):(selectedDirectoryUser?.status==="suspended"?"Compte suspendu":selectedDirectory.status)}</span>
+                <small data-gui-copy="copy0745"><GuiCopy id="copy0745.0" /></small>
               </div>
-              <h3 className="directory-section-title">{active === "Freelances" ? "Performances" : "Activité avec Eurêka"}</h3>
+              <h3 data-gui-copy="copy0746" className="directory-section-title">{active === "Freelances" ? <GuiCopy id="copy0746.0" /> : <GuiCopy id="copy0746.1" />}</h3>
               {active === "Freelances" && selectedDirectoryUser?.role === "Freelance" ? <>
                 <div className="mvp-form-grid freelancer-edit-grid">
-                  <label>Classe<select value={freelanceDraft.projectClass} onChange={(e)=>setFreelanceDraft({...freelanceDraft,projectClass:e.target.value})}>{["D","C","B","A","S"].map(v=><option key={v}>{v}</option>)}</select></label>
-                  <label>Nombre de crédits<input type="number" value={freelanceDraft.credits} onChange={(e)=>setFreelanceDraft({...freelanceDraft,credits:Number(e.target.value)})}/></label>
-                  <label>Note<input type="number" min="0" max="5" step="0.1" value={freelanceDraft.note} onChange={(e)=>setFreelanceDraft({...freelanceDraft,note:Number(e.target.value)})}/></label>
+                  <label data-gui-copy="copy1333"><GuiCopy id="copy1333.0" /><select value={freelanceDraft.projectClass} onChange={(e)=>setFreelanceDraft({...freelanceDraft,projectClass:e.target.value})}>{["D","C","B","A","S"].map(v=><option key={v}>{v}</option>)}</select></label>
+                  <label data-gui-copy="copy1334"><GuiCopy id="copy1334.0" /><input type="number" value={freelanceDraft.credits} onChange={(e)=>setFreelanceDraft({...freelanceDraft,credits:Number(e.target.value)})}/></label>
+                  <label data-gui-copy="copy1335"><GuiCopy id="copy1335.0" /><input type="number" min="0" max="5" step="0.1" value={freelanceDraft.note} onChange={(e)=>setFreelanceDraft({...freelanceDraft,note:Number(e.target.value)})}/></label>
                 </div>
-                <div className="modal-actions freelancer-edit-actions"><button onClick={()=>setFreelanceDraft({name:selectedDirectoryUser.name,projectClass:selectedDirectoryUser.projectClass || "D",credits:selectedDirectoryUser.credits ?? 0,note:selectedDirectoryUser.note ?? 0})}>Annuler les modifications</button><button className="primary" onClick={()=>shared.onUpdateFreelancer(freelanceDraft)}>Valider les modifications</button></div>
+                <div className="modal-actions freelancer-edit-actions"><button data-gui-copy="copy0747" onClick={()=>setFreelanceDraft({name:selectedDirectoryUser.name,projectClass:selectedDirectoryUser.projectClass || "D",credits:selectedDirectoryUser.credits ?? 0,note:selectedDirectoryUser.note ?? 0})}><GuiCopy id="copy0747.0" /></button><button data-gui-copy="copy0748" className="primary" onClick={()=>shared.onUpdateFreelancer(freelanceDraft)}><GuiCopy id="copy0748.0" /></button></div>
               </> : <div className="directory-metrics">
                 {selectedDirectory.metrics.map((metric) => (
                   <article key={metric.label}>
@@ -3768,7 +3747,7 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
                   </article>
                 ))}
               </div>}
-              <h3 className="directory-section-title">Informations</h3>
+              <h3 data-gui-copy="copy0749" className="directory-section-title"><GuiCopy id="copy0749.0" /></h3>
               <div className="directory-facts">
                 {selectedDirectory.facts.map((fact) => (
                   <article key={fact.label}>
@@ -3777,6 +3756,11 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
                   </article>
                 ))}
               </div>
+              {selectedDirectoryUser&&<div className="modal-actions freelancer-edit-actions">
+                <button type="button" disabled={memberAccessSaving} onClick={()=>void changeMemberAccess(selectedDirectoryUser.membershipStatus==="suspended"?"active":"suspended")}>{selectedDirectoryUser.membershipStatus==="suspended"?"Réactiver l’accès":"Suspendre l’accès"}</button>
+                <button type="button" className="danger-confirm" disabled={memberAccessSaving} onClick={()=>void changeMemberAccess("archived")}>Retirer du métier</button>
+              </div>}
+              {memberAccessError&&<p role="alert">{memberAccessError}</p>}
             </div>
           </section>
         </div>
@@ -3786,28 +3770,24 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
           <section className="project-popup" onMouseDown={(e) => e.stopPropagation()}>
             <div className="project-popup-head">
               <div>
-                <span>PROJET · R&D HORLOGERIE</span>
+                <span data-gui-copy="copy0750"><GuiCopy id="copy0750.0" /></span>
                 <h2>{selectedProject.title}</h2>
                 <p>{selectedProject.meta}</p>
                 <div className="project-rank-card">
                   <div className="project-class">
-                    <small>CLASSE</small>
+                    <small data-gui-copy="copy0751"><GuiCopy id="copy0751.0" /></small>
                     <strong>{projectClassification.level.replace("Classe ", "")}</strong>
                   </div>
                   <div className="project-credits">
-                    <small>CRÉDITS</small>
+                    <small data-gui-copy="copy0752"><GuiCopy id="copy0752.0" /></small>
                     <span>
                       <strong>{projectClassification.credits}</strong>
-                      <i className="credit-coin" aria-hidden="true">
-                        E
-                      </i>
+                      <i data-gui-copy="copy0753" className="credit-coin" aria-hidden="true"><GuiCopy id="copy0753.0" /></i>
                     </span>
                   </div>
                 </div>
               </div>
-              <button className="project-close" onClick={() => setSelectedProject(null)} aria-label="Fermer la fiche projet">
-                ×
-              </button>
+              <button data-gui-copy="copy0754" className="project-close" onClick={() => setSelectedProject(null)} aria-label="Fermer la fiche projet"><GuiCopy id="copy0754.0" /></button>
             </div>
             <nav className="project-tabs" aria-label="Informations du projet">
               {projectTabs.map((tab) => (
@@ -3838,8 +3818,8 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
                 <section className="project-timeline" aria-label="Chronologie du projet">
                   <div className="timeline-heading">
                     <div>
-                      <span>CHRONOLOGIE DU PROJET</span>
-                      <h3>Jalons et calendrier</h3>
+                      <span data-gui-copy="copy0755"><GuiCopy id="copy0755.0" /></span>
+                      <h3 data-gui-copy="copy0756"><GuiCopy id="copy0756.0" /></h3>
                     </div>
                     <strong>{timelineClosed ? "Projet clôturé · calendrier terminé" : `${Math.round(timelineProgress)}% du temps écoulé`}</strong>
                   </div>
@@ -3848,7 +3828,7 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
                       <i style={{ width: `${timelineProgress}%` }}></i>
                     </div>
                     <div className={`timeline-today ${timelineClosed ? "closed" : ""}`} style={{ left: `${timelineProgress}%` }}>
-                      <b>{timelineClosed ? "Clôturé" : "Aujourd’hui"}</b>
+                      <b data-gui-copy="copy0757">{timelineClosed ? <GuiCopy id="copy0757.0" /> : <GuiCopy id="copy0757.1" />}</b>
                       <span>{formatTimelineDate(timelineClosed ? timelineEnd : today)}</span>
                     </div>
                     {timelineMilestones.map((milestone, index) => (
@@ -3859,18 +3839,18 @@ function SectionPage({ active, onNavigate, shared }: { active: string; onNavigat
                       </div>
                     ))}
                     <div className="timeline-bound start">
-                      <b>Début</b>
+                      <b data-gui-copy="copy0758"><GuiCopy id="copy0758.0" /></b>
                       <span>{formatTimelineDate(timelineStart)}</span>
                     </div>
                     <div className="timeline-bound end">
-                      <b>Fin</b>
+                      <b data-gui-copy="copy0759"><GuiCopy id="copy0759.0" /></b>
                       <span>{formatTimelineDate(timelineEnd)}</span>
                     </div>
                   </div>
                 </section>
               )}
-              {projectTab === "Vue d’ensemble" && selectedPortalProject && <section className="project-timeline"><div className="timeline-heading"><div><span>SUIVI PERSISTANT</span><h3>Jalons du projet</h3></div>{shared.currentUser.role==="Mandataire"&&<button onClick={()=>{const title=window.prompt("Nom du nouveau jalon :")||"";if(title){const dueAt=window.prompt("Échéance (AAAA-MM-JJ), facultative :")||"";shared.onAddMilestone(selectedPortalProject.id,title,dueAt)}}}>＋ Ajouter un jalon</button>}</div><div className="mvp-card-grid">{shared.milestones.filter(item=>item.projectId===selectedPortalProject.id).length?shared.milestones.filter(item=>item.projectId===selectedPortalProject.id).map(item=><article key={item.id}><span>{item.status.toUpperCase()}</span><h3>{item.title}</h3><p>{item.dueAt||"Sans échéance"}</p><footer>{shared.currentUser.role==="Freelance"&&item.status==="planned"&&<button onClick={()=>shared.onMilestoneStatus(item.id,"in_progress")}>Commencer</button>}{shared.currentUser.role==="Freelance"&&item.status==="in_progress"&&<button className="primary" onClick={()=>shared.onMilestoneStatus(item.id,"submitted")}>Soumettre</button>}{shared.currentUser.role==="Mandataire"&&item.status==="submitted"&&<button className="primary" onClick={()=>shared.onMilestoneStatus(item.id,"validated")}>Valider</button>}</footer></article>):<p className="mvp-empty">Aucun jalon enregistré.</p>}</div></section>}
-              {projectTab === "Vue d’ensemble" && selectedPortalProject && !closedProject && <div className="modal-actions">{shared.currentUser.role==="Freelance"&&selectedPortalProject.status==="En cours"&&<button className="primary" onClick={()=>{if(window.confirm("Transmettre ce projet pour validation ?"))shared.onProjectAction(selectedPortalProject.id,"request-validation")}}>Demander la validation</button>}{shared.currentUser.role==="Freelance"&&selectedPortalProject.status==="Corrections demandées"&&<button className="primary" onClick={()=>shared.onProjectAction(selectedPortalProject.id,"resubmit")}>Renvoyer après correction</button>}{shared.currentUser.role==="Mandataire"&&selectedPortalProject.status==="En validation"&&<><button onClick={()=>{const comment=window.prompt("Correction demandée :")||"";if(comment)shared.onProjectAction(selectedPortalProject.id,"correction",{comment})}}>Demander une correction</button><button className="primary" onClick={()=>{const score=Number(window.prompt("Note du freelance (1 à 5) :","5"));if(score>=1&&score<=5&&window.confirm("Valider et clôturer définitivement le projet ?"))shared.onProjectAction(selectedPortalProject.id,"close",{score})}}>Valider et clôturer</button></>}</div>}
+              {projectTab === "Vue d’ensemble" && selectedPortalProject && <section className="project-timeline"><div className="timeline-heading"><div><span data-gui-copy="copy0760"><GuiCopy id="copy0760.0" /></span><h3 data-gui-copy="copy0761"><GuiCopy id="copy0761.0" /></h3></div>{shared.currentUser.role==="Mandataire"&&<button data-gui-copy="copy0762" onClick={()=>{const title=window.prompt("Nom du nouveau jalon :")||"";if(title){const dueAt=window.prompt("Échéance (AAAA-MM-JJ), facultative :")||"";shared.onAddMilestone(selectedPortalProject.id,title,dueAt)}}}><GuiCopy id="copy0762.0" /></button>}</div><div className="mvp-card-grid">{shared.milestones.filter(item=>item.projectId===selectedPortalProject.id).length?shared.milestones.filter(item=>item.projectId===selectedPortalProject.id).map(item=><article key={item.id}><span>{item.status.toUpperCase()}</span><h3>{item.title}</h3><p>{item.dueAt||"Sans échéance"}</p><footer>{shared.currentUser.role==="Freelance"&&item.status==="planned"&&<button data-gui-copy="copy0763" onClick={()=>shared.onMilestoneStatus(item.id,"in_progress")}><GuiCopy id="copy0763.0" /></button>}{shared.currentUser.role==="Freelance"&&item.status==="in_progress"&&<button data-gui-copy="copy0764" className="primary" onClick={()=>shared.onMilestoneStatus(item.id,"submitted")}><GuiCopy id="copy0764.0" /></button>}{shared.currentUser.role==="Mandataire"&&item.status==="submitted"&&<button data-gui-copy="copy0765" className="primary" onClick={()=>shared.onMilestoneStatus(item.id,"validated")}><GuiCopy id="copy0765.0" /></button>}</footer></article>):<p data-gui-copy="copy0766" className="mvp-empty"><GuiCopy id="copy0766.0" /></p>}</div></section>}
+              {projectTab === "Vue d’ensemble" && selectedPortalProject && !closedProject && <div className="modal-actions">{shared.currentUser.role==="Freelance"&&selectedPortalProject.status==="En cours"&&<button data-gui-copy="copy0767" className="primary" onClick={()=>{if(window.confirm("Transmettre ce projet pour validation ?"))shared.onProjectAction(selectedPortalProject.id,"request-validation")}}><GuiCopy id="copy0767.0" /></button>}{shared.currentUser.role==="Freelance"&&selectedPortalProject.status==="Corrections demandées"&&<button data-gui-copy="copy0768" className="primary" onClick={()=>shared.onProjectAction(selectedPortalProject.id,"resubmit")}><GuiCopy id="copy0768.0" /></button>}{shared.currentUser.role==="Mandataire"&&selectedPortalProject.status==="En validation"&&<><button data-gui-copy="copy0769" onClick={()=>{const comment=window.prompt("Correction demandée :")||"";if(comment)shared.onProjectAction(selectedPortalProject.id,"correction",{comment})}}><GuiCopy id="copy0769.0" /></button><button data-gui-copy="copy0770" className="primary" onClick={()=>{const score=Number(window.prompt("Note du freelance (1 à 5) :","5"));if(score>=1&&score<=5&&window.confirm("Valider et clôturer définitivement le projet ?"))shared.onProjectAction(selectedPortalProject.id,"close",{score})}}><GuiCopy id="copy0770.0" /></button></>}</div>}
             </div>
           </section>
         </div>
@@ -4444,10 +4424,10 @@ const portalData: Record<
 function EurekaLogo() {
   return (
     <div className="page-logo">
-      <i>E</i>
+      <i data-gui-copy="copy0771"><GuiCopy id="copy0771.0" /></i>
       <span>
-        <b>EURÊKA</b>
-        <small>GROUP</small>
+        <b data-gui-copy="copy0772"><GuiCopy id="copy0772.0" /></b>
+        <small data-gui-copy="copy0773"><GuiCopy id="copy0773.0" /></small>
       </span>
     </div>
   );
@@ -4483,10 +4463,10 @@ function TradeDashboard() {
         <article className="revenue-class-chart">
           <header>
             <div>
-              <span>RÉPARTITION DU CHIFFRE D’AFFAIRES</span>
-              <h3>Chiffre d’affaires par classe de projet</h3>
+              <span data-gui-copy="copy0774"><GuiCopy id="copy0774.0" /></span>
+              <h3 data-gui-copy="copy0775"><GuiCopy id="copy0775.0" /></h3>
             </div>
-            <strong>CHF 486’000</strong>
+            <strong data-gui-copy="copy0776"><GuiCopy id="copy0776.0" /></strong>
           </header>
           <div className="revenue-bars">
             {revenueByClass.map((item) => (
@@ -4499,12 +4479,12 @@ function TradeDashboard() {
           </div>
         </article>
         <article className="trade-summary-card">
-          <span>ÉTAT DU MÉTIER</span>
-          <h3>Activité actuelle</h3>
-          <div><b>18</b><small>Projets en cours</small></div>
-          <div><b>7</b><small>Projets à valider</small></div>
-          <div><b>62</b><small>Projets clôturés</small></div>
-          <footer><strong>41</strong><span>freelances actifs sur 64</span></footer>
+          <span data-gui-copy="copy0777"><GuiCopy id="copy0777.0" /></span>
+          <h3 data-gui-copy="copy0778"><GuiCopy id="copy0778.0" /></h3>
+          <div><b data-gui-copy="copy0779"><GuiCopy id="copy0779.0" /></b><small data-gui-copy="copy0780"><GuiCopy id="copy0780.0" /></small></div>
+          <div><b data-gui-copy="copy0781"><GuiCopy id="copy0781.0" /></b><small data-gui-copy="copy0782"><GuiCopy id="copy0782.0" /></small></div>
+          <div><b data-gui-copy="copy0783"><GuiCopy id="copy0783.0" /></b><small data-gui-copy="copy0784"><GuiCopy id="copy0784.0" /></small></div>
+          <footer><strong data-gui-copy="copy0785"><GuiCopy id="copy0785.0" /></strong><span data-gui-copy="copy0786"><GuiCopy id="copy0786.0" /></span></footer>
         </article>
       </div>
     </section>
@@ -4531,41 +4511,41 @@ function DomainSettingsMvp() {
     <section className="domain-settings domain-settings-mvp">
       <div className="domain-settings-head">
         <div>
-          <span>PARAMÈTRES MVP</span>
-          <h3>Paramétrage R&D Horlogerie</h3>
-          <p>Uniquement les règles indispensables au lancement du métier.</p>
+          <span data-gui-copy="copy0787"><GuiCopy id="copy0787.0" /></span>
+          <h3 data-gui-copy="copy0788"><GuiCopy id="copy0788.0" /></h3>
+          <p data-gui-copy="copy0789"><GuiCopy id="copy0789.0" /></p>
         </div>
         <div className="domain-owner">
-          <i>CD</i>
-          <span><small>RESPONSABLE DU DOMAINE</small><b>Claire Dubois</b><em>Droits complets</em></span>
+          <i data-gui-copy="copy0790"><GuiCopy id="copy0790.0" /></i>
+          <span><small data-gui-copy="copy0791"><GuiCopy id="copy0791.0" /></small><b data-gui-copy="copy0792"><GuiCopy id="copy0792.0" /></b><em data-gui-copy="copy0793"><GuiCopy id="copy0793.0" /></em></span>
         </div>
       </div>
       <div className="domain-settings-body">
         <aside>
-          <span>CONFIGURATION ACTIVE</span>
-          <h4>Projets</h4>
-          <p>Ces paramètres s’appliquent uniquement au domaine R&D Horlogerie.</p>
-          <div className="setting-scope"><i>⌁</i><span><b>Portée limitée</b><small>R&D Horlogerie uniquement</small></span></div>
+          <span data-gui-copy="copy0794"><GuiCopy id="copy0794.0" /></span>
+          <h4 data-gui-copy="copy0795"><GuiCopy id="copy0795.0" /></h4>
+          <p data-gui-copy="copy0796"><GuiCopy id="copy0796.0" /></p>
+          <div className="setting-scope"><i data-gui-copy="copy0797"><GuiCopy id="copy0797.0" /></i><span><b data-gui-copy="copy0798"><GuiCopy id="copy0798.0" /></b><small data-gui-copy="copy0799"><GuiCopy id="copy0799.0" /></small></span></div>
         </aside>
         <main>
           <div className="setting-fields">
-            <label><span>Préfixe de projet</span><input value={prefix} onChange={(event) => setPrefix(event.target.value)} /></label>
-            <label><span>Nombre de jalons obligatoires</span><input type="number" min="1" value={milestones} onChange={(event) => setMilestones(event.target.value)} /></label>
-            <label><span>Marge du métier</span><input value={margin} onChange={(event) => setMargin(event.target.value)} /></label>
+            <label><span data-gui-copy="copy0800"><GuiCopy id="copy0800.0" /></span><input value={prefix} onChange={(event) => setPrefix(event.target.value)} /></label>
+            <label><span data-gui-copy="copy0801"><GuiCopy id="copy0801.0" /></span><input type="number" min="1" value={milestones} onChange={(event) => setMilestones(event.target.value)} /></label>
+            <label><span data-gui-copy="copy0802"><GuiCopy id="copy0802.0" /></span><input value={margin} onChange={(event) => setMargin(event.target.value)} /></label>
           </div>
           {customParameters.length > 0 && (
             <div className="custom-settings">
-              <span>PARAMÈTRES AJOUTÉS</span>
+              <span data-gui-copy="copy0803"><GuiCopy id="copy0803.0" /></span>
               {customParameters.map((item, index) => (
-                <label key={`${item}-${index}`}><span>{item}</span><input placeholder="Définir une valeur…" /><button onClick={() => setCustomParameters((current) => current.filter((_, currentIndex) => currentIndex !== index))}>×</button></label>
+                <label key={`${item}-${index}`}><span>{item}</span><input placeholder="Définir une valeur…" /><button data-gui-copy="copy0804" onClick={() => setCustomParameters((current) => current.filter((_, currentIndex) => currentIndex !== index))}><GuiCopy id="copy0804.0" /></button></label>
               ))}
             </div>
           )}
           <div className="add-setting">
             <input value={newParameter} onChange={(event) => setNewParameter(event.target.value)} onKeyDown={(event) => event.key === "Enter" && addParameter()} placeholder="Nom du nouveau paramètre…" />
-            <button onClick={addParameter}>＋ Ajouter un paramètre</button>
+            <button data-gui-copy="copy0805" onClick={addParameter}><GuiCopy id="copy0805.0" /></button>
           </div>
-          <footer><span>Dernière modification : aujourd’hui par Claire Dubois</span><button className={saved ? "saved" : ""} onClick={save}>{saved ? "✓ Paramètres enregistrés" : "Enregistrer les modifications"}</button></footer>
+          <footer><span data-gui-copy="copy0806"><GuiCopy id="copy0806.0" /></span><button data-gui-copy="copy0807" className={saved ? "saved" : ""} onClick={save}>{saved ? <GuiCopy id="copy0807.0" /> : <GuiCopy id="copy0807.1" />}</button></footer>
         </main>
       </div>
     </section>
@@ -4751,16 +4731,16 @@ function DomainSettings() {
     <section className="domain-settings">
       <div className="domain-settings-head">
         <div>
-          <span>RÈGLES DU DOMAINE</span>
-          <h3>Paramétrage R&D Horlogerie</h3>
-          <p>Ces réglages s’appliquent uniquement à ce métier. Ils sont modifiables par le responsable du domaine et ses administrateurs autorisés.</p>
+          <span data-gui-copy="copy0808"><GuiCopy id="copy0808.0" /></span>
+          <h3 data-gui-copy="copy0809"><GuiCopy id="copy0809.0" /></h3>
+          <p data-gui-copy="copy0810"><GuiCopy id="copy0810.0" /></p>
         </div>
         <div className="domain-owner">
-          <i>CD</i>
+          <i data-gui-copy="copy0811"><GuiCopy id="copy0811.0" /></i>
           <span>
-            <small>RESPONSABLE DU DOMAINE</small>
-            <b>Claire Dubois</b>
-            <em>Droits complets</em>
+            <small data-gui-copy="copy0812"><GuiCopy id="copy0812.0" /></small>
+            <b data-gui-copy="copy0813"><GuiCopy id="copy0813.0" /></b>
+            <em data-gui-copy="copy0814"><GuiCopy id="copy0814.0" /></em>
           </span>
         </div>
       </div>
@@ -4780,21 +4760,21 @@ function DomainSettings() {
       </nav>
       <div className="domain-settings-body">
         <aside>
-          <span>PARAMÈTRES DU DOMAINE</span>
+          <span data-gui-copy="copy0815"><GuiCopy id="copy0815.0" /></span>
           <h4>{tab}</h4>
-          <p>{tab === "Classes & crédits" ? "Définissez les seuils d’accès, les crédits et les variations après évaluation." : tab === "Facturation" ? "Choisissez les modes de facturation autorisés pour ce métier et modifiez leurs règles." : "Modifiez les règles utilisées automatiquement par la plateforme."}</p>
+          <p data-gui-copy="copy0816">{tab === "Classes & crédits" ? <GuiCopy id="copy0816.0" /> : tab === "Facturation" ? <GuiCopy id="copy0816.1" /> : <GuiCopy id="copy0816.2" />}</p>
           <div className="setting-scope">
-            <i>⌁</i>
+            <i data-gui-copy="copy0817"><GuiCopy id="copy0817.0" /></i>
             <span>
-              <b>Portée limitée</b>
-              <small>R&D Horlogerie uniquement</small>
+              <b data-gui-copy="copy0818"><GuiCopy id="copy0818.0" /></b>
+              <small data-gui-copy="copy0819"><GuiCopy id="copy0819.0" /></small>
             </span>
           </div>
           <div className="setting-scope secure">
-            <i>✓</i>
+            <i data-gui-copy="copy0820"><GuiCopy id="copy0820.0" /></i>
             <span>
-              <b>Traçabilité active</b>
-              <small>Chaque modification est enregistrée</small>
+              <b data-gui-copy="copy0821"><GuiCopy id="copy0821.0" /></b>
+              <small data-gui-copy="copy0822"><GuiCopy id="copy0822.0" /></small>
             </span>
           </div>
         </aside>
@@ -4803,19 +4783,19 @@ function DomainSettings() {
             <>
               <div className="class-settings-title">
                 <div>
-                  <span>GRILLE DE PROGRESSION</span>
-                  <h4>Classes et gains de crédits</h4>
+                  <span data-gui-copy="copy0823"><GuiCopy id="copy0823.0" /></span>
+                  <h4 data-gui-copy="copy0824"><GuiCopy id="copy0824.0" /></h4>
                 </div>
-                <button>＋ Ajouter une classe</button>
+                <button data-gui-copy="copy0825"><GuiCopy id="copy0825.0" /></button>
               </div>
               <div className="class-settings-table">
                 <div className="class-settings-header">
-                  <span>CLASSE</span>
-                  <span>CRÉDITS MIN.</span>
-                  <span>CRÉDITS MAX.</span>
-                  <span>GAIN MAX.</span>
-                  <span>PERTE MAX.</span>
-                  <span>PÉRIMÈTRE</span>
+                  <span data-gui-copy="copy0826"><GuiCopy id="copy0826.0" /></span>
+                  <span data-gui-copy="copy0827"><GuiCopy id="copy0827.0" /></span>
+                  <span data-gui-copy="copy0828"><GuiCopy id="copy0828.0" /></span>
+                  <span data-gui-copy="copy0829"><GuiCopy id="copy0829.0" /></span>
+                  <span data-gui-copy="copy0830"><GuiCopy id="copy0830.0" /></span>
+                  <span data-gui-copy="copy0831"><GuiCopy id="copy0831.0" /></span>
                 </div>
                 {classes.map((item) => (
                   <div className="class-settings-row" key={item.rank}>
@@ -4837,20 +4817,14 @@ function DomainSettings() {
                 ))}
               </div>
               <div className="credit-rules">
-                <label>
-                  Crédits maximum d’un freelance
-                  <input defaultValue="100" />
+                <label data-gui-copy="copy1336"><GuiCopy id="copy1336.0" /><input defaultValue="100" />
                 </label>
-                <label>
-                  Perte automatique autorisée
-                  <select defaultValue="Oui, après validation">
+                <label data-gui-copy="copy1337"><GuiCopy id="copy1337.0" /><select defaultValue="Oui, après validation">
                     <option>Oui, après validation</option>
                     <option>Non</option>
                   </select>
                 </label>
-                <label>
-                  Changement de classe
-                  <select defaultValue="Automatique après contrôle">
+                <label data-gui-copy="copy1338"><GuiCopy id="copy1338.0" /><select defaultValue="Automatique après contrôle">
                     <option>Automatique après contrôle</option>
                     <option>Manuel uniquement</option>
                   </select>
@@ -4861,13 +4835,11 @@ function DomainSettings() {
             <>
               <div className="billing-settings-title">
                 <div>
-                  <span>MODES AUTORISÉS POUR CE MÉTIER</span>
-                  <h4>Types de facturation</h4>
-                  <p>Activez uniquement les méthodes adaptées au domaine. Le mode retenu sera ensuite choisi lors du devis.</p>
+                  <span data-gui-copy="copy0832"><GuiCopy id="copy0832.0" /></span>
+                  <h4 data-gui-copy="copy0833"><GuiCopy id="copy0833.0" /></h4>
+                  <p data-gui-copy="copy0834"><GuiCopy id="copy0834.0" /></p>
                 </div>
-                <label>
-                  Devise
-                  <select defaultValue="CHF">
+                <label data-gui-copy="copy1339"><GuiCopy id="copy1339.0" /><select defaultValue="CHF">
                     <option>CHF</option>
                     <option>EUR</option>
                     <option>USD</option>
@@ -4881,48 +4853,34 @@ function DomainSettings() {
                       <i></i>
                     </button>
                     <div className="billing-mode-fields">
-                      <label>
-                        TYPE DE FACTURATION
-                        <input value={mode.name} onChange={(event) => updateBillingMode(mode.id, "name", event.target.value)} />
+                      <label data-gui-copy="copy1340"><GuiCopy id="copy1340.0" /><input value={mode.name} onChange={(event) => updateBillingMode(mode.id, "name", event.target.value)} />
                       </label>
-                      <label>
-                        UNITÉ
-                        <input value={mode.unit} onChange={(event) => updateBillingMode(mode.id, "unit", event.target.value)} />
+                      <label data-gui-copy="copy1341"><GuiCopy id="copy1341.0" /><input value={mode.unit} onChange={(event) => updateBillingMode(mode.id, "unit", event.target.value)} />
                       </label>
-                      <label>
-                        TARIF OU RÉPARTITION
-                        <input value={mode.rate} onChange={(event) => updateBillingMode(mode.id, "rate", event.target.value)} />
+                      <label data-gui-copy="copy1342"><GuiCopy id="copy1342.0" /><input value={mode.rate} onChange={(event) => updateBillingMode(mode.id, "rate", event.target.value)} />
                       </label>
-                      <label>
-                        RÈGLE APPLIQUÉE
-                        <input value={mode.rule} onChange={(event) => updateBillingMode(mode.id, "rule", event.target.value)} />
+                      <label data-gui-copy="copy1343"><GuiCopy id="copy1343.0" /><input value={mode.rule} onChange={(event) => updateBillingMode(mode.id, "rule", event.target.value)} />
                       </label>
                     </div>
-                    <em>{mode.enabled ? "Autorisé" : "Désactivé"}</em>
+                    <em data-gui-copy="copy0835">{mode.enabled ? <GuiCopy id="copy0835.0" /> : <GuiCopy id="copy0835.1" />}</em>
                   </article>
                 ))}
               </div>
               <div className="billing-add">
                 <input value={newBillingMode} onChange={(event) => setNewBillingMode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && addBillingMode()} placeholder="Ex. Paiement mensuel, au livrable…" />
-                <button onClick={addBillingMode}>＋ Ajouter un type de facturation</button>
+                <button data-gui-copy="copy0836" onClick={addBillingMode}><GuiCopy id="copy0836.0" /></button>
               </div>
               <div className="billing-general-rules">
-                <label>
-                  Délai de paiement
-                  <input defaultValue="30 jours" />
+                <label data-gui-copy="copy1344"><GuiCopy id="copy1344.0" /><input defaultValue="30 jours" />
                 </label>
-                <label>
-                  Mode proposé par défaut
-                  <select defaultValue="Facturation au forfait">
+                <label data-gui-copy="copy1345"><GuiCopy id="copy1345.0" /><select defaultValue="Facturation au forfait">
                     <option>Facturation au forfait</option>
                     <option>Facturation à l’heure</option>
                     <option>Facturation à la demi-journée</option>
                     <option>Paiement en 3 fois</option>
                   </select>
                 </label>
-                <label>
-                  Choix définitif du mode
-                  <select defaultValue="Validé dans le devis">
+                <label data-gui-copy="copy1346"><GuiCopy id="copy1346.0" /><select defaultValue="Validé dans le devis">
                     <option>Validé dans le devis</option>
                     <option>Choisi par l’admin métier</option>
                     <option>Choisi par le mandataire</option>
@@ -4943,21 +4901,19 @@ function DomainSettings() {
           )}
           {(customParameters[tab] || []).length > 0 && (
             <div className="custom-settings">
-              <span>PARAMÈTRES AJOUTÉS</span>
+              <span data-gui-copy="copy0837"><GuiCopy id="copy0837.0" /></span>
               {customParameters[tab].map((item, index) => (
                 <label key={item + index}>
                   <span>{item}</span>
                   <input placeholder="Définir une valeur…" />
-                  <button
+                  <button data-gui-copy="copy0838"
                     onClick={() =>
                       setCustomParameters((current) => ({
                         ...current,
                         [tab]: current[tab].filter((_, i) => i !== index),
                       }))
                     }
-                  >
-                    ×
-                  </button>
+                  ><GuiCopy id="copy0838.0" /></button>
                 </label>
               ))}
             </div>
@@ -4965,11 +4921,11 @@ function DomainSettings() {
           {tab !== "Facturation" && (
             <div className="add-setting">
               <input value={newParameter} onChange={(event) => setNewParameter(event.target.value)} onKeyDown={(event) => event.key === "Enter" && addParameter()} placeholder="Nom du nouveau paramètre…" />
-              <button onClick={addParameter}>＋ Ajouter un paramètre</button>
+              <button data-gui-copy="copy0839" onClick={addParameter}><GuiCopy id="copy0839.0" /></button>
             </div>
           )}
           <footer>
-            <span>Dernière modification : aujourd’hui par Claire Dubois</span>
+            <span data-gui-copy="copy0840"><GuiCopy id="copy0840.0" /></span>
             <button className={saved ? "saved" : ""} onClick={save}>
               {saved ? "✓ Paramètres enregistrés" : "Enregistrer les modifications"}
             </button>
@@ -5078,31 +5034,28 @@ function MessagingCenter({ role }: { role: string }) {
           <button key={label} className={section === label ? "active" : ""} onClick={() => setSection(label)}>
             <i>{icon}</i>
             <span>{label}</span>
-            {label === "Boîte mail" && <em>2</em>}
+            {label === "Boîte mail" && <em data-gui-copy="copy0841"><GuiCopy id="copy0841.0" /></em>}
           </button>
         ))}
       </nav>
       {section === "Boîte mail" && (
         <div className="mail-layout">
           <aside className="mail-sidebar">
-            <button className="compose-mail">＋ Nouveau message</button>
-            <button className="active">
-              Boîte de réception <b>2</b>
+            <button data-gui-copy="copy0842" className="compose-mail"><GuiCopy id="copy0842.0" /></button>
+            <button data-gui-copy="copy1347" className="active"><GuiCopy id="copy1347.0" /><b data-gui-copy="copy0843"><GuiCopy id="copy0843.0" /></b>
             </button>
-            <button>Envoyés</button>
-            <button>
-              Brouillons <b>1</b>
+            <button data-gui-copy="copy0844"><GuiCopy id="copy0844.0" /></button>
+            <button data-gui-copy="copy1348"><GuiCopy id="copy1348.0" /><b data-gui-copy="copy0845"><GuiCopy id="copy0845.0" /></b>
             </button>
-            <button>Archivés</button>
+            <button data-gui-copy="copy0846"><GuiCopy id="copy0846.0" /></button>
           </aside>
           <div className="mail-list">
             <div className="mail-list-head">
               <div>
-                <span>BOÎTE DE RÉCEPTION</span>
-                <h3>Messages</h3>
+                <span data-gui-copy="copy0847"><GuiCopy id="copy0847.0" /></span>
+                <h3 data-gui-copy="copy0848"><GuiCopy id="copy0848.0" /></h3>
               </div>
-              <label>
-                ⌕<input placeholder="Rechercher…" />
+              <label data-gui-copy="copy1349"><GuiCopy id="copy1349.0" /><input placeholder="Rechercher…" />
               </label>
             </div>
             {mails.map((mail, index) => (
@@ -5143,9 +5096,9 @@ function MessagingCenter({ role }: { role: string }) {
             </div>
             <p>{mails[selectedMail].body}</p>
             <div className="mail-actions">
-              <button>↩ Répondre</button>
-              <button>Transférer</button>
-              <button>Archiver</button>
+              <button data-gui-copy="copy0849"><GuiCopy id="copy0849.0" /></button>
+              <button data-gui-copy="copy0850"><GuiCopy id="copy0850.0" /></button>
+              <button data-gui-copy="copy0851"><GuiCopy id="copy0851.0" /></button>
             </div>
           </article>
         </div>
@@ -5154,11 +5107,10 @@ function MessagingCenter({ role }: { role: string }) {
         <div className="chat-layout">
           <aside className="chat-contacts">
             <div>
-              <span>CONVERSATIONS</span>
-              <button>＋</button>
+              <span data-gui-copy="copy0852"><GuiCopy id="copy0852.0" /></span>
+              <button data-gui-copy="copy0853"><GuiCopy id="copy0853.0" /></button>
             </div>
-            <label>
-              ⌕<input placeholder="Rechercher une personne…" />
+            <label data-gui-copy="copy1350"><GuiCopy id="copy1350.0" /><input placeholder="Rechercher une personne…" />
             </label>
             {contacts.map((item, index) => (
               <button className={selectedContact === index ? "selected" : ""} key={item.name} onClick={() => setSelectedContact(index)}>
@@ -5183,34 +5135,34 @@ function MessagingCenter({ role }: { role: string }) {
                 </i>
                 <span>
                   <b>{contact.name}</b>
-                  <small>{contact.online ? "Disponible maintenant" : "Hors ligne · notifications activées"}</small>
+                  <small data-gui-copy="copy0854">{contact.online ? <GuiCopy id="copy0854.0" /> : <GuiCopy id="copy0854.1" />}</small>
                 </span>
               </div>
               <div>
-                <button>☎</button>
-                <button>◫</button>
-                <button>•••</button>
+                <button data-gui-copy="copy0855"><GuiCopy id="copy0855.0" /></button>
+                <button data-gui-copy="copy0856"><GuiCopy id="copy0856.0" /></button>
+                <button data-gui-copy="copy0857"><GuiCopy id="copy0857.0" /></button>
               </div>
             </header>
             <div className="chat-messages">
-              <time>Aujourd’hui</time>
+              <time data-gui-copy="copy0858"><GuiCopy id="copy0858.0" /></time>
               {contact.messages.map((message, index) => (
                 <div className={index % 2 ? "mine" : ""} key={message}>
                   <span>{message}</span>
-                  <small>{index % 2 ? "10:36 · Lu" : "10:31"}</small>
+                  <small data-gui-copy="copy0859">{index % 2 ? <GuiCopy id="copy0859.0" /> : <GuiCopy id="copy0859.1" />}</small>
                 </div>
               ))}
               {(sentMessages[selectedContact] || []).map((message, index) => (
                 <div className="mine" key={message + index}>
                   <span>{message}</span>
-                  <small>À l’instant · Envoyé</small>
+                  <small data-gui-copy="copy0860"><GuiCopy id="copy0860.0" /></small>
                 </div>
               ))}
             </div>
             <div className="chat-compose">
-              <button>＋</button>
+              <button data-gui-copy="copy0861"><GuiCopy id="copy0861.0" /></button>
               <input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && sendMessage()} placeholder={`Écrire à ${contact.name}…`} />
-              <button onClick={sendMessage}>Envoyer</button>
+              <button data-gui-copy="copy0862" onClick={sendMessage}><GuiCopy id="copy0862.0" /></button>
             </div>
           </article>
           <aside className="chat-details">
@@ -5218,69 +5170,67 @@ function MessagingCenter({ role }: { role: string }) {
             <h3>{contact.name}</h3>
             <span>{contact.kind}</span>
             <div>
-              <button>Profil</button>
-              <button>Fichiers partagés</button>
-              <button>Projets communs</button>
+              <button data-gui-copy="copy0863"><GuiCopy id="copy0863.0" /></button>
+              <button data-gui-copy="copy0864"><GuiCopy id="copy0864.0" /></button>
+              <button data-gui-copy="copy0865"><GuiCopy id="copy0865.0" /></button>
             </div>
-            <p>Les échanges liés à un projet restent visibles uniquement par les personnes autorisées.</p>
+            <p data-gui-copy="copy0866"><GuiCopy id="copy0866.0" /></p>
           </aside>
         </div>
       )}
       {section === "Support IT" && (
         <div className="it-center">
           <div className="it-intro">
-            <i>IT</i>
+            <i data-gui-copy="copy0867"><GuiCopy id="copy0867.0" /></i>
             <div>
-              <span>ASSISTANCE EURÊKA</span>
-              <h3>Comment pouvons-nous vous aider ?</h3>
-              <p>Contactez directement l’équipe technique ou suivez vos demandes en cours.</p>
+              <span data-gui-copy="copy0868"><GuiCopy id="copy0868.0" /></span>
+              <h3 data-gui-copy="copy0869"><GuiCopy id="copy0869.0" /></h3>
+              <p data-gui-copy="copy0870"><GuiCopy id="copy0870.0" /></p>
             </div>
-            <button
+            <button data-gui-copy="copy0871"
               onClick={() => {
                 setSelectedContact(3);
                 setSection("Chat instantané");
               }}
-            >
-              ● Démarrer un chat IT
-            </button>
+            ><GuiCopy id="copy0871.0" /></button>
           </div>
           <div className="it-actions">
             <button>
-              <i>⌘</i>
-              <b>Signaler un problème</b>
-              <span>Accès, connexion, documents ou matériel</span>
+              <i data-gui-copy="copy0872"><GuiCopy id="copy0872.0" /></i>
+              <b data-gui-copy="copy0873"><GuiCopy id="copy0873.0" /></b>
+              <span data-gui-copy="copy0874"><GuiCopy id="copy0874.0" /></span>
             </button>
             <button>
-              <i>▣</i>
-              <b>Demander du matériel</b>
-              <span>PC portable, logiciels et accessoires</span>
+              <i data-gui-copy="copy0875"><GuiCopy id="copy0875.0" /></i>
+              <b data-gui-copy="copy0876"><GuiCopy id="copy0876.0" /></b>
+              <span data-gui-copy="copy0877"><GuiCopy id="copy0877.0" /></span>
             </button>
             <button>
-              <i>?</i>
-              <b>Centre d’aide</b>
-              <span>Guides et réponses aux problèmes courants</span>
+              <i data-gui-copy="copy0878"><GuiCopy id="copy0878.0" /></i>
+              <b data-gui-copy="copy0879"><GuiCopy id="copy0879.0" /></b>
+              <span data-gui-copy="copy0880"><GuiCopy id="copy0880.0" /></span>
             </button>
           </div>
           <div className="it-tickets">
             <div>
-              <span>MES DEMANDES</span>
-              <h3>Tickets récents</h3>
+              <span data-gui-copy="copy0881"><GuiCopy id="copy0881.0" /></span>
+              <h3 data-gui-copy="copy0882"><GuiCopy id="copy0882.0" /></h3>
             </div>
             <article>
               <i className="open"></i>
               <span>
-                <b>IT-114 · Synchronisation OneNote</b>
-                <small>Ouvert aujourd’hui · Technicien : Lucas Perrin</small>
+                <b data-gui-copy="copy0883"><GuiCopy id="copy0883.0" /></b>
+                <small data-gui-copy="copy0884"><GuiCopy id="copy0884.0" /></small>
               </span>
-              <em>En cours</em>
+              <em data-gui-copy="copy0885"><GuiCopy id="copy0885.0" /></em>
             </article>
             <article>
               <i></i>
               <span>
-                <b>IT-108 · Accès au fichier STEP</b>
-                <small>Résolu le 14 août · Solution envoyée par mail</small>
+                <b data-gui-copy="copy0886"><GuiCopy id="copy0886.0" /></b>
+                <small data-gui-copy="copy0887"><GuiCopy id="copy0887.0" /></small>
               </span>
-              <em>Résolu</em>
+              <em data-gui-copy="copy0888"><GuiCopy id="copy0888.0" /></em>
             </article>
           </div>
         </div>
@@ -5307,7 +5257,7 @@ function SimpleMessaging({ role }: { role: string }) {
   return (
     <section className="simple-messaging">
       <aside>
-        <header><div><span>MESSAGERIE</span><h3>Conversations</h3></div><button aria-label="Nouvelle conversation">＋</button></header>
+        <header><div><span data-gui-copy="copy0889"><GuiCopy id="copy0889.0" /></span><h3 data-gui-copy="copy0890"><GuiCopy id="copy0890.0" /></h3></div><button data-gui-copy="copy0891" aria-label="Nouvelle conversation"><GuiCopy id="copy0891.0" /></button></header>
         {conversations.map((item, index) => (
           <button className={selected === index ? "active" : ""} key={item.name} onClick={() => setSelected(index)}>
             <i>{item.initials}</i><span><b>{item.name}</b><small>{item.role}</small><p>{item.preview}</p></span>
@@ -5317,11 +5267,11 @@ function SimpleMessaging({ role }: { role: string }) {
       <article>
         <header><i>{conversation.initials}</i><div><h3>{conversation.name}</h3><span>{conversation.role}</span></div></header>
         <div className="simple-message-thread">
-          <time>Aujourd’hui</time>
+          <time data-gui-copy="copy0892"><GuiCopy id="copy0892.0" /></time>
           {conversation.messages.map((message, index) => <p className={index % 2 ? "mine" : ""} key={message}>{message}<small>{index % 2 ? role : conversation.name}</small></p>)}
-          {(sent[selected] || []).map((message, index) => <p className="mine" key={`${message}-${index}`}>{message}<small>À l’instant</small></p>)}
+          {(sent[selected] || []).map((message, index) => <p className="mine" key={`${message}-${index}`}>{message}<small data-gui-copy="copy0893"><GuiCopy id="copy0893.0" /></small></p>)}
         </div>
-        <footer><input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && send()} placeholder={`Écrire à ${conversation.name}…`} /><button onClick={send}>Envoyer</button></footer>
+        <footer><input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && send()} placeholder={`Écrire à ${conversation.name}…`} /><button data-gui-copy="copy0894" onClick={send}><GuiCopy id="copy0894.0" /></button></footer>
       </article>
     </section>
   );
@@ -5345,16 +5295,16 @@ function SimpleCalendar() {
   };
   return (
     <section className="simple-calendar">
-      <header><button aria-label="Mois précédent">‹</button><div><span>CALENDRIER</span><h3>Septembre 2026</h3></div><button aria-label="Mois suivant">›</button></header>
+      <header><button data-gui-copy="copy0895" aria-label="Mois précédent"><GuiCopy id="copy0895.0" /></button><div><span data-gui-copy="copy0896"><GuiCopy id="copy0896.0" /></span><h3 data-gui-copy="copy0897"><GuiCopy id="copy0897.0" /></h3></div><button data-gui-copy="copy0898" aria-label="Mois suivant"><GuiCopy id="copy0898.0" /></button></header>
       <div className="calendar-weekdays">{["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((day) => <b key={day}>{day}</b>)}</div>
       <div className="calendar-grid">
         <span className="calendar-empty"></span>
         {days.map((day) => {
           const dayEvents = events.filter((event) => event.day === day);
-          return <button key={day} className={day === 6 ? "today" : ""} onClick={() => setSelectedDay(day)}><strong>{day}</strong>{dayEvents.map((event) => <small key={`${event.time}-${event.title}`}><b>{event.time}</b>{event.title}</small>)}<i>＋</i></button>;
+          return <button key={day} className={day === 6 ? "today" : ""} onClick={() => setSelectedDay(day)}><strong>{day}</strong>{dayEvents.map((event) => <small key={`${event.time}-${event.title}`}><b>{event.time}</b>{event.title}</small>)}<i data-gui-copy="copy0899"><GuiCopy id="copy0899.0" /></i></button>;
         })}
       </div>
-      {selectedDay && <div className="calendar-modal-backdrop" onMouseDown={() => setSelectedDay(null)}><section onMouseDown={(event) => event.stopPropagation()}><button className="account-modal-close" onClick={() => setSelectedDay(null)}>×</button><span>NOUVEL ÉVÉNEMENT</span><h3>{selectedDay} septembre 2026</h3><label>Titre de l’événement<input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Réunion de projet" /></label><label>Heure<input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></label><footer><button onClick={() => setSelectedDay(null)}>Annuler</button><button className="primary" onClick={addEvent}>Ajouter l’événement</button></footer></section></div>}
+      {selectedDay && <div className="calendar-modal-backdrop" onMouseDown={() => setSelectedDay(null)}><section onMouseDown={(event) => event.stopPropagation()}><button data-gui-copy="copy0900" className="account-modal-close" onClick={() => setSelectedDay(null)}><GuiCopy id="copy0900.0" /></button><span data-gui-copy="copy0901"><GuiCopy id="copy0901.0" /></span><h3>{selectedDay} septembre 2026</h3><label data-gui-copy="copy1351"><GuiCopy id="copy1351.0" /><input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Réunion de projet" /></label><label data-gui-copy="copy1352"><GuiCopy id="copy1352.0" /><input type="time" value={time} onChange={(event) => setTime(event.target.value)} /></label><footer><button data-gui-copy="copy0902" onClick={() => setSelectedDay(null)}><GuiCopy id="copy0902.0" /></button><button data-gui-copy="copy0903" className="primary" onClick={addEvent}><GuiCopy id="copy0903.0" /></button></footer></section></div>}
     </section>
   );
 }
@@ -5413,17 +5363,15 @@ function ForumDiscussionPopup({ question, onClose, onProfile }: { question: { ti
   return (
     <div className="project-overlay" onMouseDown={onClose}>
       <section className="forum-popup" onMouseDown={(e) => e.stopPropagation()}>
-        <button className="project-close" onClick={onClose}>
-          ×
-        </button>
+        <button data-gui-copy="copy0904" className="project-close" onClick={onClose}><GuiCopy id="copy0904.0" /></button>
         <span className="forum-category">{question.tag} · Discussion freelance</span>
         <h2>{question.title}</h2>
         <p className="forum-meta">{question.meta}</p>
         {questionClosed ? (
           <div className="question-closed-banner">
-            <i>✓</i>
+            <i data-gui-copy="copy0905"><GuiCopy id="copy0905.0" /></i>
             <div>
-              <b>Question fermée par son auteur</b>
+              <b data-gui-copy="copy0906"><GuiCopy id="copy0906.0" /></b>
               <span>
                 {acceptedAnswers.length} réponse
                 {acceptedAnswers.length > 1 ? "s" : ""} retenue
@@ -5432,25 +5380,24 @@ function ForumDiscussionPopup({ question, onClose, onProfile }: { question: { ti
             </div>
           </div>
         ) : (
-          <div className="forum-warning">◈ Aucune information, référence ou pièce confidentielle d’un projet ne doit être partagée ici.</div>
+          <div data-gui-copy="copy0907" className="forum-warning"><GuiCopy id="copy0907.0" /></div>
         )}
         <article className="forum-question-card">
           <button className="forum-author" onClick={() => onProfile("Marc Lenoir")}>
-            <i>ML</i>
+            <i data-gui-copy="copy0908"><GuiCopy id="copy0908.0" /></i>
             <span>
-              <b>Marc Lenoir</b>
-              <small>Constructeur mouvement · Classe A · Auteur de la question</small>
+              <b data-gui-copy="copy0909"><GuiCopy id="copy0909.0" /></b>
+              <small data-gui-copy="copy0910"><GuiCopy id="copy0910.0" /></small>
             </span>
           </button>
-          <p>Je cherche vos retours d’expérience et vos bonnes pratiques sur ce point. Quelle méthode utilisez-vous pour fiabiliser le contrôle avant livraison ?</p>
-          <small>Question publiée aujourd’hui à 09:18</small>
+          <p data-gui-copy="copy0911"><GuiCopy id="copy0911.0" /></p>
+          <small data-gui-copy="copy0912"><GuiCopy id="copy0912.0" /></small>
         </article>
         <div className="answer-ranking-info">
-          <b>Classement communautaire</b>
-          <span>Tous les freelances peuvent signaler qu’une réponse les a aidés, puis noter obligatoirement sa qualité.</span>
+          <b data-gui-copy="copy0913"><GuiCopy id="copy0913.0" /></b>
+          <span data-gui-copy="copy0914"><GuiCopy id="copy0914.0" /></span>
         </div>
-        <h3 className="forum-answers-title">
-          Réponses <span>{answers.length}</span>
+        <h3 data-gui-copy="copy1353" className="forum-answers-title"><GuiCopy id="copy1353.0" /><span>{answers.length}</span>
         </h3>
         <div className="forum-answers">
           {rankedAnswers.map((answer, index) => {
@@ -5461,8 +5408,8 @@ function ForumDiscussionPopup({ question, onClose, onProfile }: { question: { ti
             const helperCount = answer.votes + (hasHelped && selectedRating ? 1 : 0);
             return (
               <article className={`forum-answer-card ${index === 0 ? "top-ranked" : ""} ${isAccepted ? "accepted-answer" : ""}`} key={answer.name}>
-                {isAccepted && <div className="accepted-answer-badge">✓ RÉPONSE RETENUE PAR L’AUTEUR</div>}
-                {index === 0 && !isAccepted && <div className="best-answer-badge">★ RÉPONSE LA MIEUX CLASSÉE</div>}
+                {isAccepted && <div data-gui-copy="copy0915" className="accepted-answer-badge"><GuiCopy id="copy0915.0" /></div>}
+                {index === 0 && !isAccepted && <div data-gui-copy="copy0916" className="best-answer-badge"><GuiCopy id="copy0916.0" /></div>}
                 <div className="answer-number">CLASSÉE N° {index + 1}</div>
                 <button className="forum-author" onClick={() => onProfile(answer.name)}>
                   <i>{answer.initials}</i>
@@ -5476,30 +5423,30 @@ function ForumDiscussionPopup({ question, onClose, onProfile }: { question: { ti
                 <p>{answer.text}</p>
                 {!questionClosed && (
                   <button className={`author-solution-check ${isAccepted ? "selected" : ""}`} onClick={() => toggleAccepted(answer.id)}>
-                    <i>{isAccepted ? "✓" : "○"}</i>
+                    <i data-gui-copy="copy0917">{isAccepted ? <GuiCopy id="copy0917.0" /> : <GuiCopy id="copy0917.1" />}</i>
                     <span>
-                      <b>{isAccepted ? "Réponse retenue pour clôturer" : "Cette réponse a résolu ma question"}</b>
-                      <small>Choix visible uniquement par l’auteur avant la clôture</small>
+                      <b data-gui-copy="copy0918">{isAccepted ? <GuiCopy id="copy0918.0" /> : <GuiCopy id="copy0918.1" />}</b>
+                      <small data-gui-copy="copy0919"><GuiCopy id="copy0919.0" /></small>
                     </span>
                   </button>
                 )}
                 <div className="community-evaluation">
                   <button disabled={questionClosed} className={`helped-check ${hasHelped ? "checked" : ""}`} onClick={() => toggleHelped(answer.id)}>
-                    <i>{hasHelped ? "✓" : "○"}</i>
+                    <i data-gui-copy="copy0920">{hasHelped ? <GuiCopy id="copy0920.0" /> : <GuiCopy id="copy0920.1" />}</i>
                     <span>
-                      <b>Cette réponse m’a aidé</b>
+                      <b data-gui-copy="copy0921"><GuiCopy id="copy0921.0" /></b>
                       <small>{helperCount} freelances aidés</small>
                     </span>
                   </button>
                   {hasHelped && !questionClosed && (
                     <div className="required-rating">
                       <div>
-                        <b>Notez la qualité de cette réponse</b>
-                        <small>Obligatoire pour valider votre choix</small>
+                        <b data-gui-copy="copy0922"><GuiCopy id="copy0922.0" /></b>
+                        <small data-gui-copy="copy0923"><GuiCopy id="copy0923.0" /></small>
                       </div>
                       <div className="rating-stars">
                         {[1, 2, 3, 4, 5].map((star) => (
-                          <button
+                          <button data-gui-copy="copy0924"
                             className={star <= selectedRating ? "active" : ""}
                             key={star}
                             onClick={() =>
@@ -5508,16 +5455,14 @@ function ForumDiscussionPopup({ question, onClose, onProfile }: { question: { ti
                                 [answer.id]: star,
                               }))
                             }
-                          >
-                            ★
-                          </button>
+                          ><GuiCopy id="copy0924.0" /></button>
                         ))}
                       </div>
-                      {selectedRating ? <span className="rating-confirmed">✓ Note enregistrée : {selectedRating}/5</span> : <span className="rating-required">Choisissez une note pour valider</span>}
+                      {selectedRating ? <span className="rating-confirmed">✓ Note enregistrée : {selectedRating}/5</span> : <span data-gui-copy="copy0925" className="rating-required"><GuiCopy id="copy0925.0" /></span>}
                     </div>
                   )}
                   <div className="answer-score">
-                    <small>NOTE MOYENNE</small>
+                    <small data-gui-copy="copy0926"><GuiCopy id="copy0926.0" /></small>
                     <strong>{Number(displayedRating).toFixed(1)} / 5</strong>
                     <span>{answer.votes + (selectedRating ? 1 : 0)} évaluations</span>
                   </div>
@@ -5526,16 +5471,16 @@ function ForumDiscussionPopup({ question, onClose, onProfile }: { question: { ti
             );
           })}
         </div>
-        <div className="helpful-explanation">Les réponses retenues indiquent précisément les solutions qui ont permis à l’auteur de résoudre sa question.</div>
+        <div data-gui-copy="copy0927" className="helpful-explanation"><GuiCopy id="copy0927.0" /></div>
         {questionClosed ? (
-          <div className="closed-readonly">🔒 Cette question est fermée : aucune nouvelle réponse ou évaluation ne peut être ajoutée.</div>
+          <div data-gui-copy="copy0928" className="closed-readonly"><GuiCopy id="copy0928.0" /></div>
         ) : (
           <>
             <section className="close-question-panel">
               <div>
-                <span>ACTION DE L’AUTEUR</span>
-                <h3>Fermer ma question</h3>
-                <p>Sélectionnez au moins une réponse qui a résolu votre problème. Vous pouvez en retenir plusieurs.</p>
+                <span data-gui-copy="copy0929"><GuiCopy id="copy0929.0" /></span>
+                <h3 data-gui-copy="copy0930"><GuiCopy id="copy0930.0" /></h3>
+                <p data-gui-copy="copy0931"><GuiCopy id="copy0931.0" /></p>
               </div>
               <button disabled={acceptedAnswers.length === 0} onClick={() => setQuestionClosed(true)}>
                 Fermer la question {acceptedAnswers.length > 0 ? `· ${acceptedAnswers.length} réponse${acceptedAnswers.length > 1 ? "s" : ""}` : ""}
@@ -5543,7 +5488,7 @@ function ForumDiscussionPopup({ question, onClose, onProfile }: { question: { ti
             </section>
             <label className="forum-reply">
               <textarea placeholder="Écrire une réponse…" />
-              <button>Publier la réponse</button>
+              <button data-gui-copy="copy0932"><GuiCopy id="copy0932.0" /></button>
             </label>
           </>
         )}
@@ -5552,15 +5497,11 @@ function ForumDiscussionPopup({ question, onClose, onProfile }: { question: { ti
   );
 }
 
-function UserPortal({ role, active, onNavigate, shared }: { role: string; active: string; onNavigate: (section: string) => void; shared: MvpSharedProps }) {
+function UserPortal({ role, active, onNavigate, shared, quickAccesses, setQuickAccesses }: { role: string; active: string; onNavigate: (section: string) => void; shared: MvpSharedProps; quickAccesses: string[]; setQuickAccesses: React.Dispatch<React.SetStateAction<string[]>> }) {
   const fallback = "Accueil";
   const customScreen = active === "Documents" || (role === "Mandataire" && (active === "Devis" || active === "Postulations"));
   const displayActive = portalData[role]?.[active] || customScreen ? active : fallback;
   const data = portalData[role]?.[active] || portalData[role][fallback];
-  const openHomeCard = (item: { title: string; meta: string; tag: string }) => {
-    if (role === "Mandataire" && (item.tag.includes("valider") || item.meta.toLowerCase().includes("devis"))) onNavigate("Demandes de devis");
-    else onNavigate("Projets");
-  };
   const [filter, setFilter] = useState("Tous");
   const [selectedProject, setSelectedProject] = useState<{
     title: string;
@@ -5592,7 +5533,6 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
   } | null>(null);
   const [newMeetingOpen, setNewMeetingOpen] = useState(false);
   const [projectTab, setProjectTab] = useState("Vue d’ensemble");
-  const [quickAccesses, setQuickAccesses] = useState(role === "Mandataire" ? ["Projets", "Demandes de devis", "Devis"] : ["Projets", "Tableau de missions"]);
   const [projectDocuments, setProjectDocuments] = useState<Record<string, { name: string; format: string; uploadedBy: string; url: string }[]>>({});
   const [projectUploadStatus, setProjectUploadStatus] = useState("");
   const [sharedLibraryFiles, setSharedLibraryFiles] = useState<{ title: string; name: string; format: string; url: string }[]>([]);
@@ -5994,37 +5934,24 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
     }
   };
   return (
-    <div
-      className={"simple-page portal-" + role.toLowerCase()}
-      onClickCapture={(event) => {
-        if (displayActive !== "Accueil") return;
-        const target = event.target as HTMLElement;
-        const card = target.closest(".simple-tiles:not(.notification-tiles) > button");
-        if (!card) return;
-        const title = card.querySelector("b")?.textContent;
-        const item = shown.find((entry) => entry.title === title);
-        if (item) openHomeCard(item);
-      }}
-    >
+    <div className={"simple-page portal-" + role.toLowerCase()}>
       <div className="role-top">
         <EurekaLogo />
         {role === "Freelance" && (
           <div className="freelance-level">
             <span>
-              <small>CLASSE</small>
+              <small data-gui-copy="copy0933"><GuiCopy id="copy0933.0" /></small>
               <b>{freelanceRank}</b>
             </span>
             <span>
-              <small>CRÉDITS</small>
+              <small data-gui-copy="copy0934"><GuiCopy id="copy0934.0" /></small>
               <strong>
                 {freelanceCredits} / 100
-                <i className="credit-coin" aria-hidden="true">
-                  E
-                </i>
+                <i data-gui-copy="copy0935" className="credit-coin" aria-hidden="true"><GuiCopy id="copy0935.0" /></i>
               </strong>
             </span>
             <span>
-              <small>NOTE MOYENNE</small>
+              <small data-gui-copy="copy0936"><GuiCopy id="copy0936.0" /></small>
               <strong>{(loggedFreelancer?.note ?? shared.freelancer.note).toLocaleString("fr-CH")} ★</strong>
             </span>
           </div>
@@ -6046,17 +5973,17 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
           <div className="document-template-grid">
             {documentTemplates.map((template) => (
               <article key={template.title}>
-                <div className="template-file-icon"><b>{template.format}</b><i>▤</i></div>
-                <span>{role === "Freelance" ? "MODÈLE FREELANCE" : "MODÈLE MANDATAIRE"}</span>
+                <div className="template-file-icon"><b>{template.format}</b><i data-gui-copy="copy0937"><GuiCopy id="copy0937.0" /></i></div>
+                <span data-gui-copy="copy0938">{role === "Freelance" ? <GuiCopy id="copy0938.0" /> : <GuiCopy id="copy0938.1" />}</span>
                 <h4>{template.title}</h4>
                 <strong className="template-type">Type de fichier : {template.type} · {template.format}</strong>
                 <p>{template.description}</p>
-                <small>À déposer dans : <b>Projet → {template.destination}</b></small>
+                <small data-gui-copy="copy1354"><GuiCopy id="copy1354.0" /><b>Projet → {template.destination}</b></small>
                 <footer>
                   {sharedLibraryFiles.find((file) => file.title === template.title) ? (
-                    <a href={sharedLibraryFiles.find((file) => file.title === template.title)?.url} download={sharedLibraryFiles.find((file) => file.title === template.title)?.name}>↓ Télécharger vierge</a>
+                    <a data-gui-copy="copy0939" href={sharedLibraryFiles.find((file) => file.title === template.title)?.url} download={sharedLibraryFiles.find((file) => file.title === template.title)?.name}><GuiCopy id="copy0939.0" /></a>
                   ) : (
-                    <button disabled>Fichier bientôt disponible</button>
+                    <button data-gui-copy="copy0940" disabled><GuiCopy id="copy0940.0" /></button>
                   )}
                 </footer>
               </article>
@@ -6069,17 +5996,17 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
           <div className="document-template-grid">
             {referenceDocuments.map((document) => (
               <article key={document.title}>
-                <div className="template-file-icon"><b>{document.format}</b><i>▤</i></div>
-                <span>DOCUMENT DE RÉFÉRENCE</span>
+                <div className="template-file-icon"><b>{document.format}</b><i data-gui-copy="copy0941"><GuiCopy id="copy0941.0" /></i></div>
+                <span data-gui-copy="copy0942"><GuiCopy id="copy0942.0" /></span>
                 <h4>{document.title}</h4>
                 <strong className="template-type">Type de fichier : {document.type} · {document.format}</strong>
                 <p>{document.description}</p>
-                <small><b>{document.version}</b> · Lecture seule</small>
+                <small data-gui-copy="copy1355"><b>{document.version}</b><GuiCopy id="copy1355.0" /></small>
                 <footer>
                   {sharedLibraryFiles.find((file) => file.title === document.title) ? (
-                    <a className="consult-document" href={sharedLibraryFiles.find((file) => file.title === document.title)?.url} target="_blank" rel="noreferrer">Consulter</a>
+                    <a data-gui-copy="copy0943" className="consult-document" href={sharedLibraryFiles.find((file) => file.title === document.title)?.url} target="_blank" rel="noreferrer"><GuiCopy id="copy0943.0" /></a>
                   ) : (
-                    <button className="consult-document" disabled>Fichier bientôt disponible</button>
+                    <button data-gui-copy="copy0944" className="consult-document" disabled><GuiCopy id="copy0944.0" /></button>
                   )}
                 </footer>
               </article>
@@ -6088,50 +6015,29 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
           {selectedReference && (
             <div className="reference-viewer-backdrop" onMouseDown={() => setSelectedReference(null)}>
               <section className="reference-viewer" onMouseDown={(event) => event.stopPropagation()}>
-                <button className="account-modal-close" onClick={() => setSelectedReference(null)}>×</button>
+                <button data-gui-copy="copy0945" className="account-modal-close" onClick={() => setSelectedReference(null)}><GuiCopy id="copy0945.0" /></button>
                 <span>LECTURE SEULE · {selectedReference.type.toUpperCase()}</span>
                 <h2>{selectedReference.title}</h2>
                 <small>{selectedReference.version}</small>
-                <div className="reference-document-page"><h3>Document de référence</h3><p>{selectedReference.description}</p><p>Ce document est mis à disposition par l’administrateur métier. Il peut être consulté directement dans la plateforme, mais son téléchargement et sa modification sont désactivés.</p><div><b>R&D HORLOGERIE</b><span>Document contrôlé · Lecture seule</span></div></div>
-                <footer><button onClick={() => setSelectedReference(null)}>Fermer le document</button></footer>
+                <div className="reference-document-page"><h3 data-gui-copy="copy0946"><GuiCopy id="copy0946.0" /></h3><p>{selectedReference.description}</p><p data-gui-copy="copy0947"><GuiCopy id="copy0947.0" /></p><div><b data-gui-copy="copy0948"><GuiCopy id="copy0948.0" /></b><span data-gui-copy="copy0949"><GuiCopy id="copy0949.0" /></span></div></div>
+                <footer><button data-gui-copy="copy0950" onClick={() => setSelectedReference(null)}><GuiCopy id="copy0950.0" /></button></footer>
               </section>
             </div>
           )}
         </section>
       )}
       {displayActive === "Accueil" && (role === "Freelance" || role === "Mandataire") && (
-        <section className="freelance-quick-home">
-          <div>
-            <span>ACCUEIL PERSONNALISÉ</span>
-            <h3>Mes accès rapides</h3>
-            <p>Ajoutez uniquement les raccourcis dont vous avez besoin.</p>
-          </div>
-          <div className="freelance-quick-grid">
-            {quickAccesses.map((access) => (
-              <div className="quick-card-wrap" key={access}><button onClick={() => onNavigate(access)}><i>↗</i><b>{access}</b><small>Ouvrir cet espace</small></button><button className="quick-remove" aria-label={`Supprimer ${access}`} onClick={()=>setQuickAccesses(current=>current.filter(item=>item!==access))}>×</button></div>
-            ))}
-            <button
-              className="quick-add"
-              onClick={() => {
-                const available = (role === "Mandataire" ? ["Postulations","Documents"] : ["Documents"]).find((item) => !quickAccesses.includes(item));
-                if (available) setQuickAccesses((current) => [...current, available]);
-              }}
-            >
-              <i>＋</i>
-              <b>Ajouter un raccourci</b>
-              <small>Personnaliser mon accueil</small>
-            </button>
-          </div>
-        </section>
+        <QuickAccessHome accesses={quickAccesses} onNavigate={onNavigate} onRemove={section=>setQuickAccesses(current=>current.filter(item=>item!==section))}
+          copy={{heading:"copy0951.0",title:"copy0952.0",icon:"copy0954.0",open:"copy0955.0",remove:"copy0956.0"}} />
       )}
       {forumBoard && (
         <>
           <div className="forum-toolbar">
             <div>
-              <b>Entraide entre freelances</b>
-              <span>Posez vos questions sans partager d’informations confidentielles sur les projets.</span>
+              <b data-gui-copy="copy0960"><GuiCopy id="copy0960.0" /></b>
+              <span data-gui-copy="copy0961"><GuiCopy id="copy0961.0" /></span>
             </div>
-            <button onClick={() => setNewForumOpen(true)}>＋ Poser une question</button>
+            <button data-gui-copy="copy0962" onClick={() => setNewForumOpen(true)}><GuiCopy id="copy0962.0" /></button>
             <div className="forum-navigation">
               <nav>
                 {["Toutes les questions", "Mes questions"].map((scope) => (
@@ -6141,12 +6047,12 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                 ))}
               </nav>
               <label className="forum-search">
-                <span>⌕</span>
+                <span data-gui-copy="copy0963"><GuiCopy id="copy0963.0" /></span>
                 <input value={forumSearch} onChange={(e) => setForumSearch(e.target.value)} placeholder="Rechercher une question…" />
               </label>
             </div>
             <div className="forum-filter-group">
-              <small>CATÉGORIES</small>
+              <small data-gui-copy="copy0964"><GuiCopy id="copy0964.0" /></small>
               <div>
                 {["Toutes", "Technique", "CAO & logiciels", "Normes & standards", "Organisation"].map((category) => (
                   <button
@@ -6163,7 +6069,7 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
               </div>
             </div>
             <div className="forum-filter-group subcategories">
-              <small>SOUS-CATÉGORIES</small>
+              <small data-gui-copy="copy0965"><GuiCopy id="copy0965.0" /></small>
               <div>
                 {forumSubcategories.map((subcategory) => (
                   <button className={forumSubcategory === subcategory ? "active" : ""} key={subcategory} onClick={() => setForumSubcategory(subcategory)}>
@@ -6184,19 +6090,17 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                     Posée par {item.author}
                     {item.mine ? " · Ma question" : ""}
                   </small>
-                  <em>Ouvrir la discussion →</em>
+                  <em data-gui-copy="copy0966"><GuiCopy id="copy0966.0" /></em>
                 </button>
               ))}
             </section>
-            {visibleForumQuestions.length === 0 && <div className="forum-empty">Aucune question ne correspond à ces filtres.</div>}
+            {visibleForumQuestions.length === 0 && <div data-gui-copy="copy0967" className="forum-empty"><GuiCopy id="copy0967.0" /></div>}
           </div>
           {selectedForum && <ForumDiscussionPopup question={selectedForum} onClose={() => setSelectedForum(null)} onProfile={setSelectedForumProfile} />}
           {selectedForumProfile && (
             <div className="profile-overlay" onMouseDown={() => setSelectedForumProfile(null)}>
               <section className="forum-profile-card" onMouseDown={(e) => e.stopPropagation()}>
-                <button className="project-close" onClick={() => setSelectedForumProfile(null)}>
-                  ×
-                </button>
+                <button data-gui-copy="copy0968" className="project-close" onClick={() => setSelectedForumProfile(null)}><GuiCopy id="copy0968.0" /></button>
                 <div className="forum-profile-head">
                   <i>
                     {selectedForumProfile
@@ -6205,57 +6109,51 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                       .join("")}
                   </i>
                   <div>
-                    <span>FICHE FREELANCE</span>
+                    <span data-gui-copy="copy0969"><GuiCopy id="copy0969.0" /></span>
                     <h2>{selectedForumProfile}</h2>
-                    <p>{selectedForumProfile === "Nicolas Rey" ? "Spécialiste haute horlogerie · Classe S" : selectedForumProfile === "Sophie Aubert" ? "Ingénieure complications · Classe B" : selectedForumProfile === "Élodie Marchand" ? "Constructrice habillage · Classe C" : "Constructeur mouvement · Classe A"}</p>
+                    <p data-gui-copy="copy0970">{selectedForumProfile === "Nicolas Rey" ? <GuiCopy id="copy0970.0" /> : selectedForumProfile === "Sophie Aubert" ? <GuiCopy id="copy0970.1" /> : selectedForumProfile === "Élodie Marchand" ? <GuiCopy id="copy0970.2" /> : <GuiCopy id="copy0970.3" />}</p>
                   </div>
                 </div>
                 <div className="forum-profile-stats">
                   <article>
-                    <strong>4,8 / 5</strong>
-                    <span>Note moyenne</span>
+                    <strong data-gui-copy="copy0971"><GuiCopy id="copy0971.0" /></strong>
+                    <span data-gui-copy="copy0972"><GuiCopy id="copy0972.0" /></span>
                   </article>
                   <article>
-                    <strong>93 %</strong>
-                    <span>Délais respectés</span>
+                    <strong data-gui-copy="copy0973"><GuiCopy id="copy0973.0" /></strong>
+                    <span data-gui-copy="copy0974"><GuiCopy id="copy0974.0" /></span>
                   </article>
                   <article>
-                    <strong>14</strong>
-                    <span>Projets terminés</span>
+                    <strong data-gui-copy="copy0975"><GuiCopy id="copy0975.0" /></strong>
+                    <span data-gui-copy="copy0976"><GuiCopy id="copy0976.0" /></span>
                   </article>
                 </div>
-                <h3>Compétences principales</h3>
+                <h3 data-gui-copy="copy0977"><GuiCopy id="copy0977.0" /></h3>
                 <div className="forum-profile-skills">
-                  <span>Construction horlogère</span>
-                  <span>Inventor</span>
-                  <span>Mise en plans</span>
-                  <span>Tolérancement</span>
+                  <span data-gui-copy="copy0978"><GuiCopy id="copy0978.0" /></span>
+                  <span data-gui-copy="copy0979"><GuiCopy id="copy0979.0" /></span>
+                  <span data-gui-copy="copy0980"><GuiCopy id="copy0980.0" /></span>
+                  <span data-gui-copy="copy0981"><GuiCopy id="copy0981.0" /></span>
                 </div>
-                <button className="forum-profile-open">Ouvrir la fiche complète</button>
+                <button data-gui-copy="copy0982" className="forum-profile-open"><GuiCopy id="copy0982.0" /></button>
               </section>
             </div>
           )}
           {newForumOpen && (
             <div className="project-overlay" onMouseDown={() => setNewForumOpen(false)}>
               <section className="forum-popup new-topic" onMouseDown={(e) => e.stopPropagation()}>
-                <button className="project-close" onClick={() => setNewForumOpen(false)}>
-                  ×
-                </button>
-                <span className="forum-category">NOUVELLE DISCUSSION</span>
-                <h2>Poser une question aux freelances</h2>
+                <button data-gui-copy="copy0983" className="project-close" onClick={() => setNewForumOpen(false)}><GuiCopy id="copy0983.0" /></button>
+                <span data-gui-copy="copy0984" className="forum-category"><GuiCopy id="copy0984.0" /></span>
+                <h2 data-gui-copy="copy0985"><GuiCopy id="copy0985.0" /></h2>
                 <div className="forum-taxonomy">
-                  <label>
-                    Catégorie principale
-                    <select>
+                  <label data-gui-copy="copy1356"><GuiCopy id="copy1356.0" /><select>
                       <option>Technique horlogère</option>
                       <option>CAO & logiciels</option>
                       <option>Normes & standards</option>
                       <option>Organisation du travail</option>
                     </select>
                   </label>
-                  <label>
-                    Sous-catégorie
-                    <select>
+                  <label data-gui-copy="copy1357"><GuiCopy id="copy1357.0" /><select>
                       <option>Rouage & engrenages</option>
                       <option>Barillet & réserve de marche</option>
                       <option>Échappement</option>
@@ -6265,18 +6163,13 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                     </select>
                   </label>
                 </div>
-                <label className="forum-question-title">
-                  Titre de la question <small>Indiquez précisément ce que votre question concerne</small>
+                <label data-gui-copy="copy1358" className="forum-question-title"><GuiCopy id="copy1358.0" /><small data-gui-copy="copy0986"><GuiCopy id="copy0986.0" /></small>
                   <input placeholder="Ex. Contrôle de l’entraxe entre deux mobiles" />
                 </label>
-                <label>
-                  Votre question
-                  <textarea placeholder="Expliquez votre problème sans citer le client ni joindre de données confidentielles…" />
+                <label data-gui-copy="copy1359"><GuiCopy id="copy1359.0" /><textarea placeholder="Expliquez votre problème sans citer le client ni joindre de données confidentielles…" />
                 </label>
-                <div className="forum-warning">La publication est visible par tous les freelances du métier R&D Horlogerie.</div>
-                <button className="forum-publish" onClick={() => setNewForumOpen(false)}>
-                  Publier la question
-                </button>
+                <div data-gui-copy="copy0987" className="forum-warning"><GuiCopy id="copy0987.0" /></div>
+                <button data-gui-copy="copy0988" className="forum-publish" onClick={() => setNewForumOpen(false)}><GuiCopy id="copy0988.0" /></button>
               </section>
             </div>
           )}
@@ -6287,22 +6180,22 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
           <section className="meeting-hub">
             <div className="meeting-hub-head">
               <div>
-                <span>SALLES DE RÉUNION · R&D HORLOGERIE</span>
-                <h3>Réunions et entraide en direct</h3>
-                <p>Les salles projet sont créées automatiquement depuis le calendrier. Les salles d’entraide sont limitées aux échanges non confidentiels.</p>
+                <span data-gui-copy="copy0989"><GuiCopy id="copy0989.0" /></span>
+                <h3 data-gui-copy="copy0990"><GuiCopy id="copy0990.0" /></h3>
+                <p data-gui-copy="copy0991"><GuiCopy id="copy0991.0" /></p>
               </div>
-              <button onClick={() => setNewMeetingOpen(true)}>＋ Créer une salle d’entraide</button>
+              <button data-gui-copy="copy0992" onClick={() => setNewMeetingOpen(true)}><GuiCopy id="copy0992.0" /></button>
             </div>
             <div className="meeting-security">
-              <i>🔒</i>
+              <i data-gui-copy="copy0993"><GuiCopy id="copy0993.0" /></i>
               <div>
-                <b>Confidentialité par défaut</b>
-                <span>Une salle projet est réservée aux personnes autorisées. Dans une salle d’entraide, le partage de plans, fichiers CAO, noms de clients et documents projet est désactivé.</span>
+                <b data-gui-copy="copy0994"><GuiCopy id="copy0994.0" /></b>
+                <span data-gui-copy="copy0995"><GuiCopy id="copy0995.0" /></span>
               </div>
             </div>
             <div className="meeting-section-title">
-              <span>CRÉÉES AUTOMATIQUEMENT PAR LE CALENDRIER</span>
-              <h3>Salles de vos projets</h3>
+              <span data-gui-copy="copy0996"><GuiCopy id="copy0996.0" /></span>
+              <h3 data-gui-copy="copy0997"><GuiCopy id="copy0997.0" /></h3>
             </div>
             <div className="meeting-rooms">
               {meetingRooms
@@ -6311,20 +6204,20 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                   <button key={room.title} onClick={() => setSelectedMeeting(room)}>
                     <div className="meeting-live-icon">
                       <i></i>
-                      <b>{index === 0 ? "BIENTÔT" : "PLANIFIÉE"}</b>
+                      <b data-gui-copy="copy0998">{index === 0 ? <GuiCopy id="copy0998.0" /> : <GuiCopy id="copy0998.1" />}</b>
                     </div>
                     <span>{room.type}</span>
                     <h3>{room.title}</h3>
                     <time>{room.date}</time>
                     <p>{room.objective}</p>
                     <small>{room.participants.length} participants autorisés · Accès projet sécurisé</small>
-                    <em>Voir la salle →</em>
+                    <em data-gui-copy="copy0999"><GuiCopy id="copy0999.0" /></em>
                   </button>
                 ))}
             </div>
             <div className="meeting-section-title help">
-              <span>CRÉÉES PAR LES FREELANCES</span>
-              <h3>Salles d’entraide</h3>
+              <span data-gui-copy="copy1000"><GuiCopy id="copy1000.0" /></span>
+              <h3 data-gui-copy="copy1001"><GuiCopy id="copy1001.0" /></h3>
             </div>
             <div className="meeting-rooms help-rooms">
               {meetingRooms
@@ -6333,14 +6226,14 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                   <button key={room.title} onClick={() => setSelectedMeeting(room)}>
                     <div className="meeting-live-icon community">
                       <i></i>
-                      <b>ENTRAIDE</b>
+                      <b data-gui-copy="copy1002"><GuiCopy id="copy1002.0" /></b>
                     </div>
                     <span>{room.type}</span>
                     <h3>{room.title}</h3>
                     <time>{room.date}</time>
                     <p>{room.objective}</p>
                     <small>{room.participants.length} participants · Aucun fichier projet autorisé</small>
-                    <em>Voir la salle →</em>
+                    <em data-gui-copy="copy1003"><GuiCopy id="copy1003.0" /></em>
                   </button>
                 ))}
             </div>
@@ -6348,24 +6241,22 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
           {selectedMeeting && (
             <div className="project-overlay" onMouseDown={() => setSelectedMeeting(null)}>
               <section className="meeting-popup" onMouseDown={(e) => e.stopPropagation()}>
-                <button className="project-close" onClick={() => setSelectedMeeting(null)}>
-                  ×
-                </button>
+                <button data-gui-copy="copy1004" className="project-close" onClick={() => setSelectedMeeting(null)}><GuiCopy id="copy1004.0" /></button>
                 <span>{selectedMeeting.type}</span>
                 <h2>{selectedMeeting.title}</h2>
                 <time>{selectedMeeting.date}</time>
                 <div className={`meeting-access ${selectedMeeting.type === "Projet automatique" ? "project" : "community"}`}>
-                  <i>{selectedMeeting.type === "Projet automatique" ? "🔒" : "◇"}</i>
+                  <i data-gui-copy="copy1005">{selectedMeeting.type === "Projet automatique" ? <GuiCopy id="copy1005.0" /> : <GuiCopy id="copy1005.1" />}</i>
                   <div>
-                    <b>{selectedMeeting.type === "Projet automatique" ? "Salle projet sécurisée" : "Salle d’entraide limitée"}</b>
-                    <p>{selectedMeeting.type === "Projet automatique" ? "Créée automatiquement depuis le calendrier. Seuls les membres autorisés du projet peuvent entrer et partager les documents associés." : "Échanges généraux uniquement. Le dépôt de documents, le partage d’écran de fichiers projet et les références client sont désactivés."}</p>
+                    <b data-gui-copy="copy1006">{selectedMeeting.type === "Projet automatique" ? <GuiCopy id="copy1006.0" /> : <GuiCopy id="copy1006.1" />}</b>
+                    <p data-gui-copy="copy1007">{selectedMeeting.type === "Projet automatique" ? <GuiCopy id="copy1007.0" /> : <GuiCopy id="copy1007.1" />}</p>
                   </div>
                 </div>
                 <article className="meeting-objective">
-                  <small>OBJECTIF DE LA RÉUNION</small>
+                  <small data-gui-copy="copy1008"><GuiCopy id="copy1008.0" /></small>
                   <p>{selectedMeeting.objective}</p>
                 </article>
-                <h3>Participants</h3>
+                <h3 data-gui-copy="copy1009"><GuiCopy id="copy1009.0" /></h3>
                 <div className="meeting-participants">
                   {selectedMeeting.participants.map((name) => (
                     <button key={name} onClick={() => setSelectedForumProfile(name)}>
@@ -6379,63 +6270,45 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                     </button>
                   ))}
                 </div>
-                <button className="join-meeting">Rejoindre la salle</button>
+                <button data-gui-copy="copy1010" className="join-meeting"><GuiCopy id="copy1010.0" /></button>
               </section>
             </div>
           )}
           {newMeetingOpen && (
             <div className="project-overlay" onMouseDown={() => setNewMeetingOpen(false)}>
               <section className="meeting-popup create-meeting" onMouseDown={(e) => e.stopPropagation()}>
-                <button className="project-close" onClick={() => setNewMeetingOpen(false)}>
-                  ×
-                </button>
-                <span>SALLE D’ENTRAIDE FREELANCE</span>
-                <h2>Créer une réunion d’entraide</h2>
-                <label>
-                  Sujet de la réunion
-                  <input placeholder="Ex. Méthodes générales de tolérancement" />
+                <button data-gui-copy="copy1011" className="project-close" onClick={() => setNewMeetingOpen(false)}><GuiCopy id="copy1011.0" /></button>
+                <span data-gui-copy="copy1012"><GuiCopy id="copy1012.0" /></span>
+                <h2 data-gui-copy="copy1013"><GuiCopy id="copy1013.0" /></h2>
+                <label data-gui-copy="copy1360"><GuiCopy id="copy1360.0" /><input placeholder="Ex. Méthodes générales de tolérancement" />
                 </label>
                 <div className="meeting-form-grid">
-                  <label>
-                    Date
-                    <input type="date" />
+                  <label data-gui-copy="copy1361"><GuiCopy id="copy1361.0" /><input type="date" />
                   </label>
-                  <label>
-                    Heure
-                    <input type="time" />
+                  <label data-gui-copy="copy1362"><GuiCopy id="copy1362.0" /><input type="time" />
                   </label>
-                  <label>
-                    Durée
-                    <select>
+                  <label data-gui-copy="copy1363"><GuiCopy id="copy1363.0" /><select>
                       <option>30 minutes</option>
                       <option>45 minutes</option>
                       <option>1 heure</option>
                     </select>
                   </label>
-                  <label>
-                    Nombre de places
-                    <select>
+                  <label data-gui-copy="copy1364"><GuiCopy id="copy1364.0" /><select>
                       <option>4 freelances</option>
                       <option>6 freelances</option>
                       <option>8 freelances</option>
                     </select>
                   </label>
                 </div>
-                <label>
-                  Objectif
-                  <textarea placeholder="Décrivez le sujet général, sans citer de projet ni de client…" />
+                <label data-gui-copy="copy1365"><GuiCopy id="copy1365.0" /><textarea placeholder="Décrivez le sujet général, sans citer de projet ni de client…" />
                 </label>
                 <div className="meeting-rules">
-                  <b>Partages désactivés dans les salles d’entraide</b>
-                  <span>Plans et fichiers CAO · Documents projet · Nom du client · Références confidentielles · Enregistrement de la réunion</span>
+                  <b data-gui-copy="copy1014"><GuiCopy id="copy1014.0" /></b>
+                  <span data-gui-copy="copy1015"><GuiCopy id="copy1015.0" /></span>
                 </div>
-                <label className="meeting-confirm">
-                  <input type="checkbox" />
-                  Je confirme que cette réunion ne contiendra aucune information confidentielle.
-                </label>
-                <button className="join-meeting" onClick={() => setNewMeetingOpen(false)}>
-                  Créer la salle
-                </button>
+                <label data-gui-copy="copy1366" className="meeting-confirm">
+                  <input type="checkbox" /><GuiCopy id="copy1366.0" /></label>
+                <button data-gui-copy="copy1016" className="join-meeting" onClick={() => setNewMeetingOpen(false)}><GuiCopy id="copy1016.0" /></button>
               </section>
             </div>
           )}
@@ -6444,9 +6317,7 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
       {meetingBoard && selectedForumProfile && (
         <div className="profile-overlay" onMouseDown={() => setSelectedForumProfile(null)}>
           <section className="forum-profile-card" onMouseDown={(e) => e.stopPropagation()}>
-            <button className="project-close" onClick={() => setSelectedForumProfile(null)}>
-              ×
-            </button>
+            <button data-gui-copy="copy1017" className="project-close" onClick={() => setSelectedForumProfile(null)}><GuiCopy id="copy1017.0" /></button>
             <div className="forum-profile-head">
               <i>
                 {selectedForumProfile
@@ -6455,26 +6326,26 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                   .join("")}
               </i>
               <div>
-                <span>PARTICIPANT · FICHE FREELANCE</span>
+                <span data-gui-copy="copy1018"><GuiCopy id="copy1018.0" /></span>
                 <h2>{selectedForumProfile}</h2>
-                <p>Professionnel R&D Horlogerie · Profil autorisé</p>
+                <p data-gui-copy="copy1019"><GuiCopy id="copy1019.0" /></p>
               </div>
             </div>
             <div className="forum-profile-stats">
               <article>
-                <strong>4,8 / 5</strong>
-                <span>Note moyenne</span>
+                <strong data-gui-copy="copy1020"><GuiCopy id="copy1020.0" /></strong>
+                <span data-gui-copy="copy1021"><GuiCopy id="copy1021.0" /></span>
               </article>
               <article>
-                <strong>93 %</strong>
-                <span>Délais respectés</span>
+                <strong data-gui-copy="copy1022"><GuiCopy id="copy1022.0" /></strong>
+                <span data-gui-copy="copy1023"><GuiCopy id="copy1023.0" /></span>
               </article>
               <article>
-                <strong>14</strong>
-                <span>Projets terminés</span>
+                <strong data-gui-copy="copy1024"><GuiCopy id="copy1024.0" /></strong>
+                <span data-gui-copy="copy1025"><GuiCopy id="copy1025.0" /></span>
               </article>
             </div>
-            <button className="forum-profile-open">Ouvrir la fiche complète</button>
+            <button data-gui-copy="copy1026" className="forum-profile-open"><GuiCopy id="copy1026.0" /></button>
           </section>
         </div>
       )}
@@ -6491,37 +6362,34 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
         <section className="freelance-statistics">
           <div className="freelance-stat-kpis">
             <article>
-              <small>NOTE MOYENNE</small>
-              <strong>
-                4,7 <i>/ 5</i>
+              <small data-gui-copy="copy1027"><GuiCopy id="copy1027.0" /></small>
+              <strong data-gui-copy="copy1367"><GuiCopy id="copy1367.0" /><i data-gui-copy="copy1028"><GuiCopy id="copy1028.0" /></i>
               </strong>
-              <span>★★★★★</span>
+              <span data-gui-copy="copy1029"><GuiCopy id="copy1029.0" /></span>
             </article>
             <article>
-              <small>PROJETS TERMINÉS</small>
-              <strong>14</strong>
-              <span>2 cette année</span>
+              <small data-gui-copy="copy1030"><GuiCopy id="copy1030.0" /></small>
+              <strong data-gui-copy="copy1031"><GuiCopy id="copy1031.0" /></strong>
+              <span data-gui-copy="copy1032"><GuiCopy id="copy1032.0" /></span>
             </article>
             <article>
-              <small>CRÉDITS NETS GAGNÉS</small>
+              <small data-gui-copy="copy1033"><GuiCopy id="copy1033.0" /></small>
               <strong>
                 +28{" "}
-                <i className="credit-coin" aria-hidden="true">
-                  E
-                </i>
+                <i data-gui-copy="copy1034" className="credit-coin" aria-hidden="true"><GuiCopy id="copy1034.0" /></i>
               </strong>
-              <span>34 gagnés · 6 retirés</span>
+              <span data-gui-copy="copy1035"><GuiCopy id="copy1035.0" /></span>
             </article>
             <article>
-              <small>RESPECT DES DÉLAIS</small>
-              <strong>93 %</strong>
-              <span>13 projets sur 14</span>
+              <small data-gui-copy="copy1036"><GuiCopy id="copy1036.0" /></small>
+              <strong data-gui-copy="copy1037"><GuiCopy id="copy1037.0" /></strong>
+              <span data-gui-copy="copy1038"><GuiCopy id="copy1038.0" /></span>
             </article>
           </div>
           <div className="freelance-stat-grid">
             <article className="performance-bars">
-              <span>PERFORMANCE PAR CRITÈRE</span>
-              <h3>Résultats moyens</h3>
+              <span data-gui-copy="copy1039"><GuiCopy id="copy1039.0" /></span>
+              <h3 data-gui-copy="copy1040"><GuiCopy id="copy1040.0" /></h3>
               {[
                 ["Qualité technique", 96],
                 ["Respect des délais", 93],
@@ -6540,8 +6408,8 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
               ))}
             </article>
             <article className="credit-history">
-              <span>ÉVOLUTION RÉCENTE</span>
-              <h3>Crédits par projet</h3>
+              <span data-gui-copy="copy1041"><GuiCopy id="copy1041.0" /></span>
+              <h3 data-gui-copy="copy1042"><GuiCopy id="copy1042.0" /></h3>
               {[
                 ["Masse oscillante squelettée", "+8"],
                 ["Petite seconde", "+6"],
@@ -6552,16 +6420,14 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                   <b>{label}</b>
                   <strong className={String(value).startsWith("-") ? "negative" : ""}>
                     {value}{" "}
-                    <i className="credit-coin" aria-hidden="true">
-                      E
-                    </i>
+                    <i data-gui-copy="copy1043" className="credit-coin" aria-hidden="true"><GuiCopy id="copy1043.0" /></i>
                   </strong>
                 </div>
               ))}
             </article>
           </div>
         </section>
-      ) : messagingBoard || calendarBoard || sharedDocumentsBoard || mandataireRequestBoard || mandataireQuoteBoard || mandataireApplicationsBoard ? null : (
+      ) : displayActive === "Accueil" || messagingBoard || calendarBoard || sharedDocumentsBoard || mandataireRequestBoard || mandataireQuoteBoard || mandataireApplicationsBoard ? null : (
         <div className={`simple-tiles ${projectBoard ? "project-tiles" : ""} ${missionBoard ? "mission-board-tiles" : ""}`}>
           {shown.map((item) => {
             const dynamicProject = projectsForTrade.find((project) => project.title === item.title);
@@ -6573,7 +6439,7 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                 {missionBoard && mission && (
                   <>
                     <span className="mission-card-class">{mission.rank}</span>
-                    {locked && <span className="mission-lock">🔒</span>}
+                    {locked && <span data-gui-copy="copy1044" className="mission-lock"><GuiCopy id="copy1044.0" /></span>}
                   </>
                 )}
                 {projectBoard && <span className="project-tile-class">{itemClass.level.replace("Classe ", "")}</span>}
@@ -6582,20 +6448,18 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                 {missionBoard && mission && (
                   <span className="mission-card-data">
                     <i>
-                      <small>PRIX</small>
+                      <small data-gui-copy="copy1045"><GuiCopy id="copy1045.0" /></small>
                       <strong>{mission.price}</strong>
                     </i>
                     <i>
-                      <small>CRÉDITS REQUIS</small>
+                      <small data-gui-copy="copy1046"><GuiCopy id="copy1046.0" /></small>
                       <strong>
                         {mission.credits}
-                        <span className="credit-coin" aria-hidden="true">
-                          E
-                        </span>
+                        <span data-gui-copy="copy1047" className="credit-coin" aria-hidden="true"><GuiCopy id="copy1047.0" /></span>
                       </strong>
                     </i>
                     <i>
-                      <small>DURÉE ESTIMÉE</small>
+                      <small data-gui-copy="copy1048"><GuiCopy id="copy1048.0" /></small>
                       <strong>{mission.duration}</strong>
                     </i>
                   </span>
@@ -6605,9 +6469,7 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                     <strong className="project-tile-price">{itemClass.price}</strong>
                     <i>
                       <span>{itemClass.credits}</span>
-                      <span className="credit-coin" aria-hidden="true">
-                        E
-                      </span>
+                      <span data-gui-copy="copy1049" className="credit-coin" aria-hidden="true"><GuiCopy id="copy1049.0" /></span>
                     </i>
                   </span>
                 )}
@@ -6630,80 +6492,76 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
           return (
             <div className="project-overlay" onMouseDown={() => setSelectedMission(null)}>
               <section className="mission-detail-popup mission-confidential-popup" onMouseDown={(e) => e.stopPropagation()}>
-                <button className="project-close" onClick={() => setSelectedMission(null)} aria-label="Fermer la mission">
-                  ×
-                </button>
+                <button data-gui-copy="copy1050" className="project-close" onClick={() => setSelectedMission(null)} aria-label="Fermer la mission"><GuiCopy id="copy1050.0" /></button>
                 <div className="mission-detail-header">
                   <div className="mission-detail-rank">{selectedMissionDetails.rank}</div>
                   <div>
                     <span className="mission-detail-label">APERÇU CONFIDENTIEL · {shared.currentUser.tradeName.toUpperCase()}</span>
                     <h2>{selectedMission.title}</h2>
-                    <p>Le nom du mandataire, les références produit et les données techniques sensibles ne sont pas affichés avant attribution.</p>
+                    <p data-gui-copy="copy1051"><GuiCopy id="copy1051.0" /></p>
                   </div>
                 </div>
                 <div className="mission-detail-data">
                   <article>
-                    <small>PRIX</small>
+                    <small data-gui-copy="copy1052"><GuiCopy id="copy1052.0" /></small>
                     <strong>{selectedMissionDetails.price}</strong>
                   </article>
                   <article>
-                    <small>CRÉDITS REQUIS</small>
+                    <small data-gui-copy="copy1053"><GuiCopy id="copy1053.0" /></small>
                     <strong>
                       {selectedMissionDetails.credits}
-                      <i className="credit-coin" aria-hidden="true">
-                        E
-                      </i>
+                      <i data-gui-copy="copy1054" className="credit-coin" aria-hidden="true"><GuiCopy id="copy1054.0" /></i>
                     </strong>
                   </article>
                   <article>
-                    <small>DURÉE ESTIMÉE</small>
+                    <small data-gui-copy="copy1055"><GuiCopy id="copy1055.0" /></small>
                     <strong>{selectedMissionDetails.duration}</strong>
                   </article>
                 </div>
                 <div className="mission-preview-grid">
                   <article className="mission-preview-summary">
-                    <span>RÉSUMÉ DE LA MISSION</span>
-                    <h3>Ce qu’il faut comprendre</h3>
+                    <span data-gui-copy="copy1056"><GuiCopy id="copy1056.0" /></span>
+                    <h3 data-gui-copy="copy1057"><GuiCopy id="copy1057.0" /></h3>
                     <p>{selectedMissionDetails.description}</p>
                   </article>
                   <article>
-                    <span>PÉRIMÈTRE</span>
-                    <h3>Travail demandé</h3>
+                    <span data-gui-copy="copy1058"><GuiCopy id="copy1058.0" /></span>
+                    <h3 data-gui-copy="copy1059"><GuiCopy id="copy1059.0" /></h3>
                     <p>{preview.scope}</p>
                   </article>
                   <article>
-                    <span>LIVRABLES</span>
-                    <h3>Résultat attendu</h3>
+                    <span data-gui-copy="copy1060"><GuiCopy id="copy1060.0" /></span>
+                    <h3 data-gui-copy="copy1061"><GuiCopy id="copy1061.0" /></h3>
                     <p>{preview.deliverables}</p>
                   </article>
                   <article>
-                    <span>COMPÉTENCES</span>
-                    <h3>Profil recherché</h3>
+                    <span data-gui-copy="copy1062"><GuiCopy id="copy1062.0" /></span>
+                    <h3 data-gui-copy="copy1063"><GuiCopy id="copy1063.0" /></h3>
                     <p>{preview.skills}</p>
                   </article>
                   <article>
-                    <span>ORGANISATION</span>
-                    <h3>Outils et suivi</h3>
+                    <span data-gui-copy="copy1064"><GuiCopy id="copy1064.0" /></span>
+                    <h3 data-gui-copy="copy1065"><GuiCopy id="copy1065.0" /></h3>
                     <p>{preview.software}</p>
                   </article>
                 </div>
                 <div className="mission-confidential-note">
-                  <i>◈</i>
+                  <i data-gui-copy="copy1066"><GuiCopy id="copy1066.0" /></i>
                   <div>
-                    <b>Confidentialité protégée</b>
-                    <span>Le cahier des charges, les plans, le client et les fichiers CAO seront accessibles uniquement après sélection du freelance et validation de l’accord de confidentialité.</span>
+                    <b data-gui-copy="copy1067"><GuiCopy id="copy1067.0" /></b>
+                    <span data-gui-copy="copy1068"><GuiCopy id="copy1068.0" /></span>
                   </div>
                 </div>
                 <section className="mission-reward-box">
                   <div className="mission-reward-title">
                     <div>
-                      <span>RÉCOMPENSE APRÈS LA MISSION</span>
-                      <h3>Évaluation et évolution des crédits</h3>
-                      <p>Le mandataire évalue le travail terminé. L’admin métier contrôle l’évaluation avant d’ajouter ou retirer les crédits.</p>
+                      <span data-gui-copy="copy1069"><GuiCopy id="copy1069.0" /></span>
+                      <h3 data-gui-copy="copy1070"><GuiCopy id="copy1070.0" /></h3>
+                      <p data-gui-copy="copy1071"><GuiCopy id="copy1071.0" /></p>
                     </div>
                     <strong>
                       jusqu’à +{reward.max}
-                      <small>crédits</small>
+                      <small data-gui-copy="copy1072"><GuiCopy id="copy1072.0" /></small>
                     </strong>
                   </div>
                   <div className="evaluation-scale">
@@ -6723,18 +6581,18 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                       </span>
                     ))}
                   </div>
-                  <small className="mission-reward-criteria">Qualité technique 40 % · Délais 25 % · Communication 20 % · Dossier final 15 %</small>
+                  <small data-gui-copy="copy1073" className="mission-reward-criteria"><GuiCopy id="copy1073.0" /></small>
                 </section>
                 {locked ? (
                   <div className="mission-access-denied">
-                    <i>🔒</i>
+                    <i data-gui-copy="copy1074"><GuiCopy id="copy1074.0" /></i>
                     <div>
-                      <b>Mission verrouillée</b>
+                      <b data-gui-copy="copy1075"><GuiCopy id="copy1075.0" /></b>
                       <span>{rankOrder[selectedMissionDetails.rank] > rankOrder[freelanceRank] ? `Cette mission demande la classe ${selectedMissionDetails.rank}. Votre classe actuelle est ${freelanceRank}.` : `Cette mission demande ${selectedMissionDetails.credits} crédits. Vous en possédez actuellement ${freelanceCredits}.`}</span>
                     </div>
                   </div>
                 ) : (
-                  <>{applicationProject ? <button className="mission-accept" disabled={alreadyApplied||applicationsFull} onClick={()=>shared.onApplyToMission(applicationProject.id,shared.currentUser.id)}>{alreadyApplied?"Candidature envoyée":applicationsFull?"3 candidatures déjà reçues":"Postuler"}</button> : <button className="mission-accept" disabled>Mission de démonstration</button>}</>
+                  <>{applicationProject ? <button data-gui-copy="copy1076" className="mission-accept" disabled={alreadyApplied||applicationsFull} onClick={()=>shared.onApplyToMission(applicationProject.id,shared.currentUser.id)}>{alreadyApplied?<GuiCopy id="copy1076.0" />:applicationsFull?<GuiCopy id="copy1076.1" />:<GuiCopy id="copy1076.2" />}</button> : <button data-gui-copy="copy1077" className="mission-accept" disabled><GuiCopy id="copy1077.0" /></button>}</>
                 )}
               </section>
             </div>
@@ -6750,23 +6608,19 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                 <p>{selectedProject.meta}</p>
                 <div className="project-rank-card">
                   <div className="project-class">
-                    <small>CLASSE</small>
+                    <small data-gui-copy="copy1078"><GuiCopy id="copy1078.0" /></small>
                     <strong>{classification.level.replace("Classe ", "")}</strong>
                   </div>
                   <div className="project-credits">
-                    <small>CRÉDITS</small>
+                    <small data-gui-copy="copy1079"><GuiCopy id="copy1079.0" /></small>
                     <span>
                       <strong>{classification.credits}</strong>
-                      <i className="credit-coin" aria-hidden="true">
-                        E
-                      </i>
+                      <i data-gui-copy="copy1080" className="credit-coin" aria-hidden="true"><GuiCopy id="copy1080.0" /></i>
                     </span>
                   </div>
                 </div>
               </div>
-              <button className="project-close" onClick={() => setSelectedProject(null)} aria-label="Fermer la fiche projet">
-                ×
-              </button>
+              <button data-gui-copy="copy1081" className="project-close" onClick={() => setSelectedProject(null)} aria-label="Fermer la fiche projet"><GuiCopy id="copy1081.0" /></button>
             </div>
             <nav className="project-tabs" aria-label="Informations du projet">
               {projectTabs.map((tab) => (
@@ -6794,14 +6648,14 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                 <section className="project-document-space">
                   <div className="project-document-intro">
                     <div>
-                      <small>ESPACE DOCUMENTAIRE</small>
+                      <small data-gui-copy="copy1082"><GuiCopy id="copy1082.0" /></small>
                       <h3>{projectTab}</h3>
                       <p>{documentTabDescriptions[projectTab]}</p>
                     </div>
                     {documentTabOwners[projectTab] === role && (
                       <label className="project-upload-plus" title={`Uploader dans ${projectTab}`}>
-                        <span>＋</span>
-                        <b>Uploader</b>
+                        <span data-gui-copy="copy1083"><GuiCopy id="copy1083.0" /></span>
+                        <b data-gui-copy="copy1084"><GuiCopy id="copy1084.0" /></b>
                         <input
                           type="file"
                           multiple
@@ -6819,21 +6673,21 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                     <div className="project-document-list">
                       {projectDocuments[projectDocumentKey].map((file, index) => (
                         <article key={`${file.name}-${index}`}>
-                          <i>▤</i>
+                          <i data-gui-copy="copy1085"><GuiCopy id="copy1085.0" /></i>
                           <div>
                             <b>{file.name}</b>
                             <small>
                               {file.format} · {projectTab === "Suivi" ? "PV de séance" : "Document du projet"} · Déposé par {file.uploadedBy.toLowerCase()}
                             </small>
                           </div>
-                          <a href={file.url} target="_blank" rel="noreferrer">Ouvrir</a>
+                          <a data-gui-copy="copy1086" href={file.url} target="_blank" rel="noreferrer"><GuiCopy id="copy1086.0" /></a>
                         </article>
                       ))}
                     </div>
                   ) : (
                     <div className="project-document-empty">
-                      <i>▤</i>
-                      <b>Aucun document déposé</b>
+                      <i data-gui-copy="copy1087"><GuiCopy id="copy1087.0" /></i>
+                      <b data-gui-copy="copy1088"><GuiCopy id="copy1088.0" /></b>
                       <p>{documentTabOwners[projectTab] === role ? "Utilisez le bouton + pour ajouter le premier document." : `Les documents seront ajoutés par le ${documentTabOwners[projectTab].toLowerCase()}.`}</p>
                     </div>
                   )}
@@ -6843,8 +6697,8 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                 <section className="project-timeline" aria-label="Chronologie du projet">
                   <div className="timeline-heading">
                     <div>
-                      <span>CHRONOLOGIE DU PROJET</span>
-                      <h3>Jalons et calendrier</h3>
+                      <span data-gui-copy="copy1089"><GuiCopy id="copy1089.0" /></span>
+                      <h3 data-gui-copy="copy1090"><GuiCopy id="copy1090.0" /></h3>
                     </div>
                     <strong>{closedProject ? "Projet clôturé · calendrier terminé" : `${Math.round(timelineProgress)}% du temps écoulé`}</strong>
                   </div>
@@ -6853,7 +6707,7 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                       <i style={{ width: `${timelineProgress}%` }}></i>
                     </div>
                     <div className={`timeline-today ${closedProject ? "closed" : ""}`} style={{ left: `${timelineProgress}%` }}>
-                      <b>{closedProject ? "Clôturé" : "Aujourd’hui"}</b>
+                      <b data-gui-copy="copy1091">{closedProject ? <GuiCopy id="copy1091.0" /> : <GuiCopy id="copy1091.1" />}</b>
                       <span>{formatDate(closedProject ? timelineEnd : today)}</span>
                     </div>
                     {milestones.map((milestone, index) => (
@@ -6864,11 +6718,11 @@ function UserPortal({ role, active, onNavigate, shared }: { role: string; active
                       </div>
                     ))}
                     <div className="timeline-bound start">
-                      <b>Début</b>
+                      <b data-gui-copy="copy1092"><GuiCopy id="copy1092.0" /></b>
                       <span>{formatDate(timelineStart)}</span>
                     </div>
                     <div className="timeline-bound end">
-                      <b>Fin</b>
+                      <b data-gui-copy="copy1093"><GuiCopy id="copy1093.0" /></b>
                       <span>{formatDate(timelineEnd)}</span>
                     </div>
                   </div>
@@ -6888,7 +6742,7 @@ export default function Home() {
   const [landing, setLanding] = useState(true);
 
   useEffect(() => {
-    const sections = Object.values(navByRole).flat().map(([name]) => name);
+    const sections = [...Object.values(navByRole).flat().map(([name]) => name), "Mon bloc note"];
     if (isApplicationEntry(window.location.search, window.location.hash, sections)) {
       setLanding(false);
     } else {
@@ -6908,7 +6762,7 @@ export default function Home() {
     setLanding(false);
   };
 
-  return landing ? <LandingPage onLogin={openApplication} /> : <Application />;
+  return <GuiCopyProvider>{landing ? <LandingPage onLogin={openApplication} /> : <Application />}<GuiEditor enabled={!landing} /></GuiCopyProvider>;
 }
 
 function Application() {
@@ -6926,6 +6780,14 @@ function Application() {
   const [tradeSettings,setTradeSettings]=useState<TradeSetting[]>([]);
   const [milestones,setMilestones]=useState<ProjectMilestone[]>([]);
   const [active, setActiveState] = useState("Accueil");
+  useEffect(()=>{
+    if(active!=="Mon bloc note")return;
+    setActiveState("Ma boîte à outils");
+    window.history.replaceState({eurekaApp:true,section:"Ma boîte à outils"},"",`${window.location.pathname}${window.location.search}#${encodeURIComponent("Ma boîte à outils")}`);
+  },[active]);
+  const [adminQuickAccesses, setAdminQuickAccesses] = useState(["Projets", "Demandes de devis", "Freelances"]);
+  const [freelanceQuickAccesses, setFreelanceQuickAccesses] = useState(["Projets", "Tableau de missions"]);
+  const [mandataireQuickAccesses, setMandataireQuickAccesses] = useState(["Projets", "Demandes de devis", "Devis"]);
   const [globalProjects,setGlobalProjects]=useState<GlobalProject[]>([]);
   const [globalTypography,setGlobalTypography]=useState<GlobalTypography>(defaultGlobalTypography);
   const [globalNotes,setGlobalNotes]=useState<GlobalProjectNote[]>([]);
@@ -6996,6 +6858,7 @@ function Application() {
   const [saved, setSaved] = useState(false);
   const [trades,setTrades]=useState<PlatformTrade[]>([]);
   const [users,setUsers]=useState<PlatformUser[]>([]);
+  const [localDemoMemberAccess,setLocalDemoMemberAccess]=useState<Record<string,{status:"active"|"suspended"|"archived";suspendedUntil?:string}>>({});
   const [membershipRequests,setMembershipRequests]=useState<MembershipRequest[]>([]);
   const [adminInvitations,setAdminInvitations]=useState<AdminInvitation[]>([]);
   const [pendingInfo,setPendingInfo]=useState<{kind:"admin"|"membership";label:string}|undefined>();
@@ -7148,7 +7011,7 @@ function Application() {
       if(response.status===401){setCurrentUser(null);setPendingInfo(undefined);setAccessStatus("anonymous");return}
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Session indisponible");
       setIdentity({name:data.currentUser.name,email:data.currentUser.email});
-      const mappedUsers:PlatformUser[]=(data.users||[]).map((user:any)=>({id:user.id,membershipId:user.membership_id||undefined,email:user.email,eurekaEmail:user.eureka_email||undefined,name:user.display_name,role:roleLabels[user.role]||"Freelance",tradeId:user.trade_id,tradeName:user.trade_name,status:user.status,hasPendingMembershipRequest:user.has_pending_membership_request===1,projectClass:user.project_class||undefined,credits:user.credits??undefined,reservedCredits:user.reserved_credits??undefined,note:user.rating??undefined}));
+      const mappedUsers:PlatformUser[]=(data.users||[]).map((user:any)=>({id:user.id,membershipId:user.membership_id||undefined,membershipStatus:user.membership_status||undefined,suspendedUntil:user.suspended_until||undefined,email:user.email,eurekaEmail:user.eureka_email||undefined,name:user.display_name,role:roleLabels[user.role]||"Freelance",tradeId:user.trade_id,tradeName:user.trade_name,status:user.status,hasPendingMembershipRequest:user.has_pending_membership_request===1,projectClass:user.project_class||undefined,credits:user.credits??undefined,reservedCredits:user.reserved_credits??undefined,note:user.rating??undefined}));
       const mappedTrades:PlatformTrade[]=(data.trades||[]).map((trade:any)=>({id:trade.id,name:trade.name,adminName:mappedUsers.find(user=>user.tradeId===trade.id&&user.role==="Admin métier")?.name||"Admin Métier à inviter",adhesionDocument:{id:`adh-${trade.id}`,name:`Document d’adhésion — ${trade.name}`,description:"Document fourni par l’Admin Métier",fileName:"Document_adhesion.docx",url:"#"}}));
       setUsers(mappedUsers);setTrades(mappedTrades);setNotifications(data.notifications||[]);setInvoices((data.invoices||[]).map((invoice:any)=>({id:invoice.id,reference:invoice.reference,projectTitle:invoice.project_title,amount:Number(invoice.amount_cents)/100,status:invoice.status,issueDate:invoice.issue_date,dueDate:invoice.due_date})));setTradeSettings((data.tradeSettings||[]).map((setting:any)=>{let parsed={value:setting.value_json};try{parsed=JSON.parse(setting.value_json)}catch{}return{id:setting.id,key:setting.setting_key,value:parsed.value||setting.value_json,status:setting.status}}));setMilestones((data.milestones||[]).map((milestone:any)=>({id:milestone.id,projectId:milestone.project_id,title:milestone.title,dueAt:milestone.due_at,status:milestone.status})));setGlobalProjects((data.globalProjects||[]).map((project:any)=>({id:project.id,projectNumber:project.project_number||undefined,title:project.title,summary:project.summary,status:project.status,createdBy:project.created_by,creatorName:project.creator_name,createdAt:project.created_at,myStatus:project.my_status,participants:(project.participants||[]).map((participant:any)=>({userId:participant.user_id,name:participant.display_name,email:participant.email,role:participant.role,status:participant.status,invitedAt:participant.invited_at,acceptedAt:participant.accepted_at})),permissions:(project.permissions||[]).map((permission:any)=>({userId:permission.user_id,canImport:Boolean(permission.can_import),canExport:Boolean(permission.can_export),canMove:Boolean(permission.can_move),canDelete:Boolean(permission.can_delete),canModify:Boolean(permission.can_modify)})),milestones:(project.milestones||[]).map((milestone:any)=>({id:milestone.id,title:milestone.title,dueAt:milestone.due_at||undefined})),taskSubjects:(project.task_subjects||[]).map((subject:any)=>({id:subject.id,name:subject.name})),folders:(project.folders||[]).map((folder:any)=>({id:folder.id,projectId:folder.project_id,parentId:folder.parent_id||undefined,name:folder.name,createdAt:folder.created_at||undefined})),documents:(project.documents||[]).map((document:any)=>({id:document.id,projectId:document.project_id,folderId:document.folder_id||undefined,sourceKind:document.source_kind,sourceId:document.source_id||undefined,originalName:document.original_name,mimeType:document.mime_type,sizeBytes:Number(document.size_bytes),uploadedBy:document.uploaded_by||undefined,createdAt:document.created_at,downloadUrl:document.download_url})),sessions:(project.sessions||[]).map((session:any)=>({...session,id:session.id,title:session.title,objective:session.objective||"",scheduledAt:session.scheduled_at,status:session.status,sessionType:session.session_type,participantIds:(typeof session.participant_ids==="string"?JSON.parse(session.participant_ids||"[]"):session.participant_ids)||[]})),notes:(project.notes||[]).map((note:any)=>({id:note.id,projectId:note.project_id||undefined,projectTitle:project.title,title:note.title,subject:note.subject,description:note.description,authorUserId:note.author_user_id,authorName:note.author_name,createdAt:note.created_at,status:note.status||"todo"})),tasks:(project.tasks||[]).map((task:any)=>({id:task.id,title:task.title,subject:task.subject||"Général",description:task.description||"",dueAt:task.due_at||undefined,assigneeUserId:task.assignee_user_id||undefined,assigneeName:task.assignee_name||undefined,status:task.status,priority:task.priority||"normal",documents:(task.documents||[]).map((document:any)=>({id:document.id,originalName:document.original_name,mimeType:document.mime_type,sizeBytes:Number(document.size_bytes),uploadedBy:document.uploaded_by_name||undefined,createdAt:document.created_at,downloadUrl:document.download_url})),activity:(task.activity||[]).map((event:any)=>({id:event.id,eventType:event.event_type,summary:event.summary,actorName:event.actor_name,actorUserId:event.actor_user_id||undefined,createdAt:event.created_at}))}))})));
       setGlobalProjects(projects=>projects.map(project=>{
@@ -7623,6 +7486,22 @@ function Application() {
   const createMember:MvpSharedProps["onCreateMember"]=(values)=>{void (async()=>{const result=await runAction("/api/v1/member-accounts",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(values)},"Compte créé avec succès.");if(result?.eurekaEmail)window.alert(`Identifiant Eurêka créé : ${result.eurekaEmail}\nConservez-le avec le mot de passe initial.`)})()};
   const updateUserStatus:MvpSharedProps["onUserStatus"]=(userId,status)=>{void runAction(`/api/v1/users/${userId}/status`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status})})};
   const deleteUser:MvpSharedProps["onDeleteUser"]=(userId)=>{void runAction(`/api/v1/users/${userId}`,{method:"DELETE"},"Utilisateur supprimé avec succès.")};
+  const changeMemberAccess:MvpSharedProps["onMemberAccess"]=async(membershipId,status,durationDays)=>{
+    if(localProjectSimulation&&membershipId.startsWith("SIM-MEM-")){
+      setLocalDemoMemberAccess(current=>({...current,[membershipId]:{status,suspendedUntil:status==="suspended"&&durationDays?new Date(Date.now()+durationDays*86_400_000).toISOString():undefined}}));
+      setActionSuccess(true);setActionMessage("Modification effectuée dans la simulation locale uniquement.");
+      return {ok:true};
+    }
+    if(localDevelopment)return {ok:false,error:"L’application locale est en lecture seule : aucune modification n’a été enregistrée."};
+    try{
+      const response=await fetch(`/api/v1/members/${encodeURIComponent(membershipId)}/access`,{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({status,...(durationDays?{durationDays}:{})})});
+      const result=await response.json();
+      if(!response.ok)return {ok:false,error:typeof result.error==="string"?result.error:"Modification impossible."};
+      await loadSession();
+      setActionSuccess(true);setActionMessage(status==="archived"?"Accès au métier retiré.":status==="active"?"Accès au métier réactivé.":"Accès au métier suspendu.");
+      return {ok:true};
+    }catch(error){return {ok:false,error:error instanceof Error?error.message:"Modification impossible."}}
+  };
   const deleteTrade:MvpSharedProps["onDeleteTrade"]=(tradeId)=>{void runAction(`/api/v1/trades/${tradeId}`,{method:"DELETE"},"Métier supprimé avec succès.")};
   const applyToMission = (projectId:string,freelancerId:string) => {
     if(localProjectSimulation&&projectId===localDemoProjectId){setLocalDemoApplications(items=>items.some(item=>item.projectId===projectId&&item.freelancerId===freelancerId)?items:[...items,{id:"SIM-CANDIDATURE-001",projectId,freelancerId,tradeId:localDemoTradeId}]);return}
@@ -7683,7 +7562,7 @@ function Application() {
     tradeSettings,onSaveTradeSetting:saveTradeSetting,onValidateTradeSetting:validateTradeSetting,milestones,
     onAddMilestone:addMilestone,onMilestoneStatus:milestoneStatus,onCreateTrade:createTrade,onCreateAdminAccount:createAdminAccount,onInviteAdmin:inviteAdmin,
     onDecideAdminInvitation:decideAdminInvitation,onDeleteAdminInvitation:deleteAdminInvitation,onAssignAdmin:assignAdmin,
-    onCreateMember:createMember,onUserStatus:updateUserStatus,onDeleteUser:deleteUser,onDeleteTrade:deleteTrade,
+    onCreateMember:createMember,onUserStatus:updateUserStatus,onDeleteUser:deleteUser,onMemberAccess:changeMemberAccess,onDeleteTrade:deleteTrade,
     onApplyToMission:applyToMission,onSelectFreelancer:selectFreelancer,onProjectAction:projectAction,
     onCreateMembershipRequest:createMembershipRequest,onConfirmMembership:confirmMembership,onDecideMembership:decideMembership
   };
@@ -7692,11 +7571,11 @@ function Application() {
     const simulatedTrade: PlatformTrade = { id: localDemoTradeId, name: "R&D Horlogerie — Simulation", adminName: "Alex Martin", adhesionDocument: simulatedFile };
     const simulatedUsers: PlatformUser[] = [
       { id: localDemoAdminId, name: "Alex Martin", role: "Admin métier", tradeId: localDemoTradeId, tradeName: simulatedTrade.name, status: "active" },
-      { id: localDemoMandataireId, name: "Sophie Laurent", role: "Mandataire", tradeId: localDemoTradeId, tradeName: simulatedTrade.name, status: "active" },
-      { id: localDemoFreelancerId, name: localDemoFreelancer.name, role: "Freelance", tradeId: localDemoTradeId, tradeName: simulatedTrade.name, status: "active", projectClass: localDemoFreelancer.projectClass, credits: localDemoFreelancer.credits, note: localDemoFreelancer.note },
+      { id: localDemoMandataireId, membershipId:"SIM-MEM-MANDATAIRE", name: "Sophie Laurent", role: "Mandataire", tradeId: localDemoTradeId, tradeName: simulatedTrade.name, status: "active" },
+      { id: localDemoFreelancerId, membershipId:"SIM-MEM-FREELANCE", name: localDemoFreelancer.name, role: "Freelance", tradeId: localDemoTradeId, tradeName: simulatedTrade.name, status: "active", projectClass: localDemoFreelancer.projectClass, credits: localDemoFreelancer.credits, note: localDemoFreelancer.note },
     ];
     shared.trades = [simulatedTrade];
-    shared.users = simulatedUsers;
+    shared.users = simulatedUsers.map(user=>{const access=user.membershipId?localDemoMemberAccess[user.membershipId]:undefined;return {...user,membershipStatus:access?.status,suspendedUntil:access?.suspendedUntil}}).filter(user=>user.membershipStatus!=="archived");
     shared.quotes = [];
     shared.acceptedProjects = [localDemoProject];
     shared.applications = localDemoApplications;
@@ -7745,12 +7624,10 @@ function Application() {
       {canUseLocalEditor && (
         <section className="local-editor-bar" aria-label="Mode édition local">
           <div className="local-editor-status">
-            <strong>MODE ÉDITION · VERSION LOCALE</strong>
-            <span>{localProjectSimulation ? "Projet fictif partagé entre les espaces · changements temporaires au navigateur" : "Session Admin Eurêka · données réelles non modifiées"}</span>
+            <strong data-gui-copy="copy1094"><GuiCopy id="copy1094.0" /></strong>
+            <span data-gui-copy="copy1095">{localProjectSimulation ? <GuiCopy id="copy1095.0" /> : <GuiCopy id="copy1095.1" />}</span>
           </div>
-          <label>
-            Espace à prévisualiser
-            <select
+          <label data-gui-copy="copy1368"><GuiCopy id="copy1368.0" /><select
               value={previewRole || currentUser.role}
               onChange={(event) => {
                 const nextRole = event.target.value as "Admin Eurêka" | "Admin métier" | "Mandataire" | "Freelance";
@@ -7765,29 +7642,25 @@ function Application() {
               <option>Freelance</option>
             </select>
           </label>
-          <button type="button" onClick={() => { setActive("Accueil"); setLocalEditorMode(false); }}>
-            Revenir au mode normal
-          </button>
+          <button data-gui-copy="copy1096" type="button" onClick={() => { setActive("Accueil"); setLocalEditorMode(false); }}><GuiCopy id="copy1096.0" /></button>
         </section>
       )}
       {localDevelopment && !localEditorMode && currentUser.role === "Admin Eurêka" && (
-        <button className="local-editor-entry" type="button" onClick={() => { setActive("Accueil"); setLocalEditorMode(true); }}>
-          Ouvrir le mode édition
-        </button>
+        <button data-gui-copy="copy1097" className="local-editor-entry" type="button" onClick={() => { setActive("Accueil"); setLocalEditorMode(true); }}><GuiCopy id="copy1097.0" /></button>
       )}
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">E</div>
+          <div data-gui-copy="copy1098" className="brand-mark"><GuiCopy id="copy1098.0" /></div>
           <div>
-            <strong>EURÊKA</strong>
-            <span>GROUP</span>
+            <strong data-gui-copy="copy1099"><GuiCopy id="copy1099.0" /></strong>
+            <span data-gui-copy="copy1100"><GuiCopy id="copy1100.0" /></span>
           </div>
         </div>
         <nav>
           {currentNav.map(([label, icon]) => (
-            <button key={label} className={active === label ? "active" : ""} onClick={() => setActive(label)}>
+            <button key={label} data-gui-copy-key={navCopyIds[label]} className={active === label ? "active" : ""} onClick={() => setActive(label)}>
               <span>{icon}</span>
-              {label}
+              {navCopyIds[label] ? <GuiCopy id={navCopyIds[label]} /> : label}
               {label === "Projets" && <em>{role === "Mandataire" ? 4 : 18}</em>}
             </button>
           ))}
@@ -7798,20 +7671,20 @@ function Application() {
         <div className="content-account-slot">
           <button className="account-trigger" onClick={() => setAccountOpen((open) => !open)} aria-expanded={accountOpen}>
             <i>{viewedUser.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i>
-            <span><b>{viewedUser.name}</b><small>Mon compte</small></span>
-            <em>⌄</em>
+            <span><b>{viewedUser.name}</b><small data-gui-copy="copy1101"><GuiCopy id="copy1101.0" /></small></span>
+            <em data-gui-copy="copy1102"><GuiCopy id="copy1102.0" /></em>
           </button>
           {accountOpen && (
             <section className="account-menu visible-account-menu">
               <div className="account-menu-head">
                 <i>{viewedUser.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i>
                 <span><b>{viewedUser.name}</b><small>{role} · {viewedUser.tradeName}</small></span>
-                <button onClick={() => setAccountOpen(false)}>×</button>
+                <button data-gui-copy="copy1103" onClick={() => setAccountOpen(false)}><GuiCopy id="copy1103.0" /></button>
               </div>
-              <button onClick={() => { setAccountPanel("profil"); setAccountOpen(false); }}><span>◎</span><b>{role === "Mandataire" ? "Profil de l’entreprise" : "Mon profil"}</b><i>›</i></button>
-              <button onClick={() => { setAccountPanel("parametres"); setAccountOpen(false); }}><span>⚙</span><b>Paramètres du compte</b><i>›</i></button>
-              <button onClick={() => { setAccountPanel("securite"); setAccountOpen(false); }}><span>⌾</span><b>Sécurité et connexion</b><i>›</i></button>
-              <button className="account-logout" onClick={()=>void logout()}><span>↪</span><b>Déconnexion</b></button>
+              <button onClick={() => { setAccountPanel("profil"); setAccountOpen(false); }}><span data-gui-copy="copy1104"><GuiCopy id="copy1104.0" /></span><b data-gui-copy="copy1105">{role === "Mandataire" ? <GuiCopy id="copy1105.0" /> : <GuiCopy id="copy1105.1" />}</b><i data-gui-copy="copy1106"><GuiCopy id="copy1106.0" /></i></button>
+              <button onClick={() => { setAccountPanel("parametres"); setAccountOpen(false); }}><span data-gui-copy="copy1107"><GuiCopy id="copy1107.0" /></span><b data-gui-copy="copy1108"><GuiCopy id="copy1108.0" /></b><i data-gui-copy="copy1109"><GuiCopy id="copy1109.0" /></i></button>
+              <button onClick={() => { setAccountPanel("securite"); setAccountOpen(false); }}><span data-gui-copy="copy1110"><GuiCopy id="copy1110.0" /></span><b data-gui-copy="copy1111"><GuiCopy id="copy1111.0" /></b><i data-gui-copy="copy1112"><GuiCopy id="copy1112.0" /></i></button>
+              <button className="account-logout" onClick={()=>void logout()}><span data-gui-copy="copy1113"><GuiCopy id="copy1113.0" /></span><b data-gui-copy="copy1114"><GuiCopy id="copy1114.0" /></b></button>
             </section>
           )}
         </div>
@@ -7823,19 +7696,19 @@ function Application() {
                 <b>{viewedUser.name}</b>
                 <small>{role}</small>
               </span>
-              <em>⌄</em>
+              <em data-gui-copy="copy1115"><GuiCopy id="copy1115.0" /></em>
             </button>
             {accountOpen && (
               <section className="account-menu">
                 <div className="account-menu-head">
                   <i>{viewedUser.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i>
                   <span><b>{viewedUser.name}</b><small>{role} · {viewedUser.tradeName}</small></span>
-                  <button onClick={() => setAccountOpen(false)}>×</button>
+                  <button data-gui-copy="copy1116" onClick={() => setAccountOpen(false)}><GuiCopy id="copy1116.0" /></button>
                 </div>
-                <button onClick={() => { setAccountPanel("profil"); setAccountOpen(false); }}><span>◎</span><b>{role === "Mandataire" ? "Profil de l’entreprise" : "Mon profil"}</b><i>›</i></button>
-                <button onClick={() => { setAccountPanel("parametres"); setAccountOpen(false); }}><span>⚙</span><b>Paramètres du compte</b><i>›</i></button>
-                <button onClick={() => { setAccountPanel("securite"); setAccountOpen(false); }}><span>⌾</span><b>Sécurité et connexion</b><i>›</i></button>
-                <button className="account-logout" onClick={()=>void logout()}><span>↪</span><b>Déconnexion</b></button>
+                <button onClick={() => { setAccountPanel("profil"); setAccountOpen(false); }}><span data-gui-copy="copy1117"><GuiCopy id="copy1117.0" /></span><b data-gui-copy="copy1118">{role === "Mandataire" ? <GuiCopy id="copy1118.0" /> : <GuiCopy id="copy1118.1" />}</b><i data-gui-copy="copy1119"><GuiCopy id="copy1119.0" /></i></button>
+                <button onClick={() => { setAccountPanel("parametres"); setAccountOpen(false); }}><span data-gui-copy="copy1120"><GuiCopy id="copy1120.0" /></span><b data-gui-copy="copy1121"><GuiCopy id="copy1121.0" /></b><i data-gui-copy="copy1122"><GuiCopy id="copy1122.0" /></i></button>
+                <button onClick={() => { setAccountPanel("securite"); setAccountOpen(false); }}><span data-gui-copy="copy1123"><GuiCopy id="copy1123.0" /></span><b data-gui-copy="copy1124"><GuiCopy id="copy1124.0" /></b><i data-gui-copy="copy1125"><GuiCopy id="copy1125.0" /></i></button>
+                <button className="account-logout" onClick={()=>void logout()}><span data-gui-copy="copy1126"><GuiCopy id="copy1126.0" /></span><b data-gui-copy="copy1127"><GuiCopy id="copy1127.0" /></b></button>
               </section>
             )}
             <div className="header-page-title">
@@ -7846,7 +7719,7 @@ function Application() {
           <div className="header-actions">
             {role !== "Freelance" && (
               <label className="search">
-                <span>⌕</span>
+                <span data-gui-copy="copy1128"><GuiCopy id="copy1128.0" /></span>
                 <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher…" />
               </label>
             )}
@@ -7859,34 +7732,34 @@ function Application() {
           </div>
           {noticeOpen && (
             <div className="notifications">
-              <b>Notifications</b>
+              <b data-gui-copy="copy1129"><GuiCopy id="copy1129.0" /></b>
               {notificationError&&<p role="alert">{notificationError}</p>}
-              {visibleNotifications.length?visibleNotifications.slice(0,8).map(item=><button key={item.id} onClick={()=>void openNotification(item)}><b>{item.title}{!item.read_at?" · Non lue":""}</b><span>{item.message}</span></button>):<p>Aucune notification.</p>}
+              {visibleNotifications.length?visibleNotifications.slice(0,8).map(item=><button key={item.id} onClick={()=>void openNotification(item)}><b>{item.title}{!item.read_at?" · Non lue":""}</b><span>{item.message}</span></button>):<p data-gui-copy="copy1130"><GuiCopy id="copy1130.0" /></p>}
             </div>
           )}
         </header>
-        {actionMessage&&<div className="role-note"><b>{actionSuccess?"Action effectuée":"Action non enregistrée"}</b><span>{actionMessage}</span><button onClick={()=>setActionMessage("")}>×</button></div>}
-        {notificationError&&active!=="Accueil"&&<div className="role-note" role="alert"><b>Notifications</b><span>{notificationError}</span><button onClick={()=>setNotificationError("")}>×</button></div>}
+        {actionMessage&&<div className="role-note"><b data-gui-copy="copy1131">{actionSuccess?<GuiCopy id="copy1131.0" />:<GuiCopy id="copy1131.1" />}</b><span>{actionMessage}</span><button data-gui-copy="copy1132" onClick={()=>setActionMessage("")}><GuiCopy id="copy1132.0" /></button></div>}
+        {notificationError&&active!=="Accueil"&&<div className="role-note" role="alert"><b data-gui-copy="copy1133"><GuiCopy id="copy1133.0" /></b><span>{notificationError}</span><button data-gui-copy="copy1134" onClick={()=>setNotificationError("")}><GuiCopy id="copy1134.0" /></button></div>}
         {accountPanel && (
           <div className="account-modal-backdrop" onMouseDown={() => setAccountPanel(null)}>
             <section className="account-modal" onMouseDown={(event) => event.stopPropagation()}>
-              <button className="account-modal-close" onClick={() => setAccountPanel(null)}>×</button>
-              <span>COMPTE EURÊKA GROUP</span>
-              <h2>{accountPanel === "profil" ? (role === "Mandataire" ? "Profil de l’entreprise" : "Mon profil") : accountPanel === "parametres" ? "Paramètres du compte" : "Sécurité et connexion"}</h2>
-              {accountPanel === "profil" && <div className="account-fields"><label>Nom<input value={currentUser.name} readOnly /></label><label>Rôle<input value={role} readOnly /></label><label>Adresse e-mail<input value={currentUser.email||""} readOnly /></label><label>Métier<input value={currentUser.tradeName} readOnly /></label><button onClick={()=>{const next=window.prompt("Nouveau nom :",currentUser.name)?.trim();if(next)void runAction("/api/v1/account/profile",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({name:next})})}}>Modifier mon nom</button><small>Ces informations sont enregistrées dans votre compte Eurêka.</small></div>}
-              {accountPanel === "parametres" && <div className="account-options"><button onClick={()=>void runAction("/api/v1/account-requests",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind:"data_export"})})}><span><b>Demander un export de mes données</b><small>La demande sera traitée et tracée par l’administration.</small></span><i>›</i></button><button onClick={()=>{if(window.confirm("Transmettre une demande de désactivation du compte ?"))void runAction("/api/v1/account-requests",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind:"account_deactivation"})})}}><span><b>Demander la désactivation du compte</b><small>Les données à conserver légalement ne sont pas supprimées immédiatement.</small></span><i>›</i></button></div>}
-              {accountPanel === "securite" && <div className="account-options"><button onClick={()=>{const current=window.prompt("Mot de passe actuel :")||"";const next=window.prompt("Nouveau mot de passe (10 caractères minimum, dont un chiffre) :")||"";if(current&&next)void runAction("/api/v1/account/password",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({currentPassword:current,newPassword:next})})}}><span><b>Modifier mon mot de passe</b><small>Choisissez un nouveau mot de passe.</small></span><i>›</i></button><button onClick={()=>void logout()}><span><b>Déconnecter cette session</b><small>Retourner à la connexion Eurêka.</small></span><i>›</i></button></div>}
-              <footer><button className="primary" onClick={() => setAccountPanel(null)}>Fermer</button></footer>
+              <button data-gui-copy="copy1135" className="account-modal-close" onClick={() => setAccountPanel(null)}><GuiCopy id="copy1135.0" /></button>
+              <span data-gui-copy="copy1136"><GuiCopy id="copy1136.0" /></span>
+              <h2 data-gui-copy="copy1137">{accountPanel === "profil" ? (role === "Mandataire" ? <GuiCopy id="copy1137.0" /> : <GuiCopy id="copy1137.1" />) : accountPanel === "parametres" ? <GuiCopy id="copy1137.2" /> : <GuiCopy id="copy1137.3" />}</h2>
+              {accountPanel === "profil" && <div className="account-fields"><label data-gui-copy="copy1369"><GuiCopy id="copy1369.0" /><input value={currentUser.name} readOnly /></label><label data-gui-copy="copy1370"><GuiCopy id="copy1370.0" /><input value={role} readOnly /></label><label data-gui-copy="copy1371"><GuiCopy id="copy1371.0" /><input value={currentUser.email||""} readOnly /></label><label data-gui-copy="copy1372"><GuiCopy id="copy1372.0" /><input value={currentUser.tradeName} readOnly /></label><button data-gui-copy="copy1138" onClick={()=>{const next=window.prompt("Nouveau nom :",currentUser.name)?.trim();if(next)void runAction("/api/v1/account/profile",{method:"PATCH",headers:{"content-type":"application/json"},body:JSON.stringify({name:next})})}}><GuiCopy id="copy1138.0" /></button><small data-gui-copy="copy1139"><GuiCopy id="copy1139.0" /></small></div>}
+              {accountPanel === "parametres" && <div className="account-options"><button onClick={()=>void runAction("/api/v1/account-requests",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind:"data_export"})})}><span><b data-gui-copy="copy1140"><GuiCopy id="copy1140.0" /></b><small data-gui-copy="copy1141"><GuiCopy id="copy1141.0" /></small></span><i data-gui-copy="copy1142"><GuiCopy id="copy1142.0" /></i></button><button onClick={()=>{if(window.confirm("Transmettre une demande de désactivation du compte ?"))void runAction("/api/v1/account-requests",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({kind:"account_deactivation"})})}}><span><b data-gui-copy="copy1143"><GuiCopy id="copy1143.0" /></b><small data-gui-copy="copy1144"><GuiCopy id="copy1144.0" /></small></span><i data-gui-copy="copy1145"><GuiCopy id="copy1145.0" /></i></button></div>}
+              {accountPanel === "securite" && <div className="account-options"><button onClick={()=>{const current=window.prompt("Mot de passe actuel :")||"";const next=window.prompt("Nouveau mot de passe (10 caractères minimum, dont un chiffre) :")||"";if(current&&next)void runAction("/api/v1/account/password",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({currentPassword:current,newPassword:next})})}}><span><b data-gui-copy="copy1146"><GuiCopy id="copy1146.0" /></b><small data-gui-copy="copy1147"><GuiCopy id="copy1147.0" /></small></span><i data-gui-copy="copy1148"><GuiCopy id="copy1148.0" /></i></button><button onClick={()=>void logout()}><span><b data-gui-copy="copy1149"><GuiCopy id="copy1149.0" /></b><small data-gui-copy="copy1150"><GuiCopy id="copy1150.0" /></small></span><i data-gui-copy="copy1151"><GuiCopy id="copy1151.0" /></i></button></div>}
+              <footer><button data-gui-copy="copy1152" className="primary" onClick={() => setAccountPanel(null)}><GuiCopy id="copy1152.0" /></button></footer>
             </section>
           </div>
         )}
-        {active==="Mes tâches"?<MyGlobalTasksBoard shared={shared}/>:active==="Ma boîte à outils"?<MyToolbox shared={shared} readOnly={localDevelopment}/>:active==="Mon bloc note"?<MyGlobalNotebookBoard shared={shared}/>:role === "Admin Eurêka" ? <AdminEurekaPortal active={active} onNavigate={setActive} shared={shared} requestedProjectId={requestedGlobalProjectId} onConsumeRequestedProject={consumeRequestedGlobalProject}/> : role === "Admin métier" ? <><SectionPage active={active} onNavigate={setActive} shared={shared} />{active==="Projets"&&<GlobalProjectsBoard shared={shared} requestedProjectId={requestedGlobalProjectId} onConsumeRequestedProject={consumeRequestedGlobalProject}/>}</> : <><UserPortal role={role} active={active} onNavigate={setActive} shared={shared}/>{active==="Projets"&&<GlobalProjectsBoard shared={shared} requestedProjectId={requestedGlobalProjectId} onConsumeRequestedProject={consumeRequestedGlobalProject}/>}</>}
-        {active==="Accueil"&&<section className="freelance-quick-home home-notifications"><div><span>ACCUEIL PERSONNALISÉ</span><h3>Notifications</h3><p>Vos actualités personnelles, actualisées automatiquement.</p></div>{notificationError&&<p role="alert">{notificationError}</p>}<div className="freelance-quick-grid">{visibleNotifications.length?visibleNotifications.map(item=><div className="quick-card-wrap" key={item.id}><button type="button" onClick={()=>void openNotification(item)}><i>♢</i><b>{item.title}</b><small>{item.message}</small><small>{item.read_at?"Lue":"Non lue · Cliquer pour marquer comme lue"}</small></button></div>):<p>Aucune notification.</p>}</div></section>}
+        {active==="Mes tâches"?<MyGlobalTasksBoard shared={shared}/>:active==="Ma boîte à outils"?<MyToolbox shared={shared} readOnly={localDevelopment}/>:role === "Admin Eurêka" ? <AdminEurekaPortal active={active} onNavigate={setActive} shared={shared} requestedProjectId={requestedGlobalProjectId} onConsumeRequestedProject={consumeRequestedGlobalProject}/> : role === "Admin métier" ? <><SectionPage active={active} onNavigate={setActive} shared={shared} adminQuickAccesses={adminQuickAccesses} setAdminQuickAccesses={setAdminQuickAccesses}/>{active==="Projets"&&<GlobalProjectsBoard shared={shared} requestedProjectId={requestedGlobalProjectId} onConsumeRequestedProject={consumeRequestedGlobalProject}/>}</> : <><UserPortal key={role} role={role} active={active} onNavigate={setActive} shared={shared} quickAccesses={role==="Mandataire"?mandataireQuickAccesses:freelanceQuickAccesses} setQuickAccesses={role==="Mandataire"?setMandataireQuickAccesses:setFreelanceQuickAccesses}/>{active==="Projets"&&<GlobalProjectsBoard shared={shared} requestedProjectId={requestedGlobalProjectId} onConsumeRequestedProject={consumeRequestedGlobalProject}/>}</>}
+        {active==="Accueil"&&<section className="freelance-quick-home home-notifications"><div><span data-gui-copy="copy1153"><GuiCopy id="copy1153.0" /></span><h3 data-gui-copy="copy1154"><GuiCopy id="copy1154.0" /></h3><p data-gui-copy="copy1155"><GuiCopy id="copy1155.0" /></p></div>{notificationError&&<p role="alert">{notificationError}</p>}<div className="freelance-quick-grid">{visibleNotifications.length?visibleNotifications.map(item=><div className="quick-card-wrap" key={item.id}><button type="button" onClick={()=>void openNotification(item)}><i data-gui-copy="copy1156"><GuiCopy id="copy1156.0" /></i><b>{item.title}</b><small>{item.message}</small><small data-gui-copy="copy1157">{item.read_at?<GuiCopy id="copy1157.0" />:<GuiCopy id="copy1157.1" />}</small></button></div>):<p data-gui-copy="copy1158"><GuiCopy id="copy1158.0" /></p>}</div></section>}
         {false &&
           (active === "Accueil" ? (
             <>
               <div className="role-note">
-                <b>Tu es dans l’espace ADMIN MÉTIER.</b>
+                <b data-gui-copy="copy1159"><GuiCopy id="copy1159.0" /></b>
                 <span>Cet espace gère uniquement les projets et les règles de {metier}. L’admin général Eureka Group reste séparé et ne gère aucun projet.</span>
               </div>
               <div className="metier-banner">
@@ -7894,57 +7767,57 @@ function Application() {
                   <span></span>
                   <span></span>
                   <span></span>
-                  <b>R&D</b>
+                  <b data-gui-copy="copy1160"><GuiCopy id="copy1160.0" /></b>
                 </div>
                 <div>
-                  <span className="pill">ESPACE MÉTIER ACTIF</span>
+                  <span data-gui-copy="copy1161" className="pill"><GuiCopy id="copy1161.0" /></span>
                   <h2>{metier}</h2>
-                  <p>Projets, documents, normes et standards propres à l’horlogerie.</p>
+                  <p data-gui-copy="copy1162"><GuiCopy id="copy1162.0" /></p>
                 </div>
                 <div className="banner-kpi">
-                  <span>Responsable métier</span>
-                  <b>Claire Dubois</b>
+                  <span data-gui-copy="copy1163"><GuiCopy id="copy1163.0" /></span>
+                  <b data-gui-copy="copy1164"><GuiCopy id="copy1164.0" /></b>
                 </div>
                 <div className="banner-kpi">
-                  <span>Modèle</span>
-                  <b>Standard Eureka v1</b>
+                  <span data-gui-copy="copy1165"><GuiCopy id="copy1165.0" /></span>
+                  <b data-gui-copy="copy1166"><GuiCopy id="copy1166.0" /></b>
                 </div>
-                <button onClick={() => setSettingsOpen(true)}>Paramétrer</button>
+                <button data-gui-copy="copy1167" onClick={() => setSettingsOpen(true)}><GuiCopy id="copy1167.0" /></button>
               </div>
               <div className="metrics">
                 <article>
-                  <span className="metric-icon gold">◇</span>
+                  <span data-gui-copy="copy1168" className="metric-icon gold"><GuiCopy id="copy1168.0" /></span>
                   <div>
-                    <small>Projets en cours</small>
-                    <b>18</b>
-                    <em>3 à attribuer</em>
+                    <small data-gui-copy="copy1169"><GuiCopy id="copy1169.0" /></small>
+                    <b data-gui-copy="copy1170"><GuiCopy id="copy1170.0" /></b>
+                    <em data-gui-copy="copy1171"><GuiCopy id="copy1171.0" /></em>
                   </div>
                   <i className="spark one"></i>
                 </article>
                 <article>
-                  <span className="metric-icon blue">⌁</span>
+                  <span data-gui-copy="copy1172" className="metric-icon blue"><GuiCopy id="copy1172.0" /></span>
                   <div>
-                    <small>Standards métier</small>
-                    <b>12</b>
-                    <em>2 à réviser</em>
+                    <small data-gui-copy="copy1173"><GuiCopy id="copy1173.0" /></small>
+                    <b data-gui-copy="copy1174"><GuiCopy id="copy1174.0" /></b>
+                    <em data-gui-copy="copy1175"><GuiCopy id="copy1175.0" /></em>
                   </div>
                   <i className="spark two"></i>
                 </article>
                 <article>
-                  <span className="metric-icon green">▤</span>
+                  <span data-gui-copy="copy1176" className="metric-icon green"><GuiCopy id="copy1176.0" /></span>
                   <div>
-                    <small>Documents techniques</small>
-                    <b>86</b>
-                    <em>6 nouveaux</em>
+                    <small data-gui-copy="copy1177"><GuiCopy id="copy1177.0" /></small>
+                    <b data-gui-copy="copy1178"><GuiCopy id="copy1178.0" /></b>
+                    <em data-gui-copy="copy1179"><GuiCopy id="copy1179.0" /></em>
                   </div>
                   <i className="spark three"></i>
                 </article>
                 <article>
-                  <span className="metric-icon violet">✓</span>
+                  <span data-gui-copy="copy1180" className="metric-icon violet"><GuiCopy id="copy1180.0" /></span>
                   <div>
-                    <small>Projets à valider</small>
-                    <b>7</b>
-                    <em>4 prioritaires</em>
+                    <small data-gui-copy="copy1181"><GuiCopy id="copy1181.0" /></small>
+                    <b data-gui-copy="copy1182"><GuiCopy id="copy1182.0" /></b>
+                    <em data-gui-copy="copy1183"><GuiCopy id="copy1183.0" /></em>
                   </div>
                   <i className="spark four"></i>
                 </article>
@@ -7953,16 +7826,16 @@ function Application() {
                 <section className="panel projects-panel">
                   <div className="panel-title">
                     <div>
-                      <h3>Projets récents</h3>
-                      <p>Suivi opérationnel du métier</p>
+                      <h3 data-gui-copy="copy1184"><GuiCopy id="copy1184.0" /></h3>
+                      <p data-gui-copy="copy1185"><GuiCopy id="copy1185.0" /></p>
                     </div>
-                    <button onClick={() => setActive("Projets")}>Voir tous les projets →</button>
+                    <button data-gui-copy="copy1186" onClick={() => setActive("Projets")}><GuiCopy id="copy1186.0" /></button>
                   </div>
                   <div className="table-head">
-                    <span>PROJET</span>
-                    <span>STATUT</span>
-                    <span>AVANCEMENT</span>
-                    <span>ÉCHÉANCE</span>
+                    <span data-gui-copy="copy1187"><GuiCopy id="copy1187.0" /></span>
+                    <span data-gui-copy="copy1188"><GuiCopy id="copy1188.0" /></span>
+                    <span data-gui-copy="copy1189"><GuiCopy id="copy1189.0" /></span>
+                    <span data-gui-copy="copy1190"><GuiCopy id="copy1190.0" /></span>
                     <span></span>
                   </div>
                   {visible.map((p) => (
@@ -7984,17 +7857,17 @@ function Application() {
                         <b>{p.progress}%</b>
                       </div>
                       <time>{p.due}</time>
-                      <button className="dots">•••</button>
+                      <button data-gui-copy="copy1191" className="dots"><GuiCopy id="copy1191.0" /></button>
                     </div>
                   ))}
                 </section>
                 <section className="panel activity-panel">
                   <div className="panel-title">
                     <div>
-                      <h3>Activité du métier</h3>
-                      <p>Actions liées aux projets horlogers</p>
+                      <h3 data-gui-copy="copy1192"><GuiCopy id="copy1192.0" /></h3>
+                      <p data-gui-copy="copy1193"><GuiCopy id="copy1193.0" /></p>
                     </div>
-                    <button>•••</button>
+                    <button data-gui-copy="copy1194"><GuiCopy id="copy1194.0" /></button>
                   </div>
                   {[
                     ["CD", "Claire a validé une étape", "EUR-019 · Tourbillon", "Il y a 12 min"],
@@ -8012,15 +7885,15 @@ function Application() {
                       </span>
                     </div>
                   ))}
-                  <button className="activity-link">Afficher toute l’activité</button>
+                  <button data-gui-copy="copy1195" className="activity-link"><GuiCopy id="copy1195.0" /></button>
                 </section>
               </div>
               <section className="bottom-grid">
                 <div className="panel pipeline">
                   <div className="panel-title">
                     <div>
-                      <h3>Répartition des projets</h3>
-                      <p>Pipeline du métier par statut</p>
+                      <h3 data-gui-copy="copy1196"><GuiCopy id="copy1196.0" /></h3>
+                      <p data-gui-copy="copy1197"><GuiCopy id="copy1197.0" /></p>
                     </div>
                     <select>
                       <option>30 derniers jours</option>
@@ -8034,50 +7907,44 @@ function Application() {
                     <i style={{ width: "10%" }}></i>
                   </div>
                   <div className="legend">
-                    <span>
-                      <i></i>Devis <b>6</b>
+                    <span data-gui-copy="copy1373">
+                      <i></i><GuiCopy id="copy1373.0" /><b data-gui-copy="copy1198"><GuiCopy id="copy1198.0" /></b>
                     </span>
-                    <span>
-                      <i></i>À attribuer <b>4</b>
+                    <span data-gui-copy="copy1374">
+                      <i></i><GuiCopy id="copy1374.0" /><b data-gui-copy="copy1199"><GuiCopy id="copy1199.0" /></b>
                     </span>
-                    <span>
-                      <i></i>En cours <b>8</b>
+                    <span data-gui-copy="copy1375">
+                      <i></i><GuiCopy id="copy1375.0" /><b data-gui-copy="copy1200"><GuiCopy id="copy1200.0" /></b>
                     </span>
-                    <span>
-                      <i></i>Validation <b>3</b>
+                    <span data-gui-copy="copy1376">
+                      <i></i><GuiCopy id="copy1376.0" /><b data-gui-copy="copy1201"><GuiCopy id="copy1201.0" /></b>
                     </span>
-                    <span>
-                      <i></i>Terminés <b>2</b>
+                    <span data-gui-copy="copy1377">
+                      <i></i><GuiCopy id="copy1377.0" /><b data-gui-copy="copy1202"><GuiCopy id="copy1202.0" /></b>
                     </span>
                   </div>
                 </div>
                 <div className="panel quick">
                   <div className="panel-title">
                     <div>
-                      <h3>Actions métier</h3>
-                      <p>Paramétrer l’espace horlogerie</p>
+                      <h3 data-gui-copy="copy1203"><GuiCopy id="copy1203.0" /></h3>
+                      <p data-gui-copy="copy1204"><GuiCopy id="copy1204.0" /></p>
                     </div>
                   </div>
                   <div>
-                    <button>
-                      ✓
-                      <span>
-                        <b>Valider un projet</b>
-                        <small>7 en attente</small>
+                    <button data-gui-copy="copy1378"><GuiCopy id="copy1378.0" /><span>
+                        <b data-gui-copy="copy1205"><GuiCopy id="copy1205.0" /></b>
+                        <small data-gui-copy="copy1206"><GuiCopy id="copy1206.0" /></small>
                       </span>
                     </button>
-                    <button>
-                      ＋
-                      <span>
-                        <b>Ajouter une norme</b>
-                        <small>Référentiel métier</small>
+                    <button data-gui-copy="copy1379"><GuiCopy id="copy1379.0" /><span>
+                        <b data-gui-copy="copy1207"><GuiCopy id="copy1207.0" /></b>
+                        <small data-gui-copy="copy1208"><GuiCopy id="copy1208.0" /></small>
                       </span>
                     </button>
-                    <button>
-                      ▤
-                      <span>
-                        <b>Créer un standard</b>
-                        <small>Construction ou plans</small>
+                    <button data-gui-copy="copy1380"><GuiCopy id="copy1380.0" /><span>
+                        <b data-gui-copy="copy1209"><GuiCopy id="copy1209.0" /></b>
+                        <small data-gui-copy="copy1210"><GuiCopy id="copy1210.0" /></small>
                       </span>
                     </button>
                   </div>
@@ -8085,7 +7952,7 @@ function Application() {
               </section>
             </>
           ) : (
-            <SectionPage active={active} shared={shared} onNavigate={setActive} />
+            <SectionPage active={active} shared={shared} onNavigate={setActive} adminQuickAccesses={adminQuickAccesses} setAdminQuickAccesses={setAdminQuickAccesses} />
           ))}
       </section>
       {settingsOpen && (
@@ -8093,27 +7960,21 @@ function Application() {
           <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <span>MODÈLE ADMIN MÉTIER UNIQUEMENT</span>
+                <span data-gui-copy="copy1211"><GuiCopy id="copy1211.0" /></span>
                 <h2>Paramétrer {metier}</h2>
-                <p>Ce réglage ne concerne ni les freelances, ni les mandataires, ni l’admin général.</p>
+                <p data-gui-copy="copy1212"><GuiCopy id="copy1212.0" /></p>
               </div>
-              <button onClick={() => setSettingsOpen(false)}>×</button>
+              <button data-gui-copy="copy1213" onClick={() => setSettingsOpen(false)}><GuiCopy id="copy1213.0" /></button>
             </div>
-            <label>
-              Nom du métier
-              <input value={name} onChange={(e) => setName(e.target.value)} />
+            <label data-gui-copy="copy1381"><GuiCopy id="copy1381.0" /><input value={name} onChange={(e) => setName(e.target.value)} />
             </label>
-            <label>
-              Couleur d’accent
-              <div className="colors">
+            <label data-gui-copy="copy1382"><GuiCopy id="copy1382.0" /><div className="colors">
                 {["#d69b3a", "#4d8ef7", "#39a577", "#a46ad4", "#d96657"].map((c) => (
                   <button key={c} onClick={() => setAccent(c)} className={accent === c ? "selected" : ""} style={{ background: c }}></button>
                 ))}
               </div>
             </label>
-            <label>
-              Modèle métier à paramétrer
-              <select
+            <label data-gui-copy="copy1383"><GuiCopy id="copy1383.0" /><select
                 value={metier}
                 onChange={(e) => {
                   setMetier(e.target.value);
@@ -8126,7 +7987,7 @@ function Application() {
               </select>
             </label>
             <div className="modules">
-              <span>Modules de l’admin métier</span>
+              <span data-gui-copy="copy1214"><GuiCopy id="copy1214.0" /></span>
               {["Projets et devis", "Partage freelance", "Messagerie", "Calendrier", "Statistiques métier"].map((m) => (
                 <label key={m}>
                   <input type="checkbox" defaultChecked />
@@ -8136,7 +7997,7 @@ function Application() {
               ))}
             </div>
             <div className="modal-actions">
-              <button onClick={() => setSettingsOpen(false)}>Annuler</button>
+              <button data-gui-copy="copy1215" onClick={() => setSettingsOpen(false)}><GuiCopy id="copy1215.0" /></button>
               <button className="primary" onClick={saveSettings}>
                 {saved ? "✓ Enregistré" : "Enregistrer la configuration"}
               </button>

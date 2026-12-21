@@ -212,6 +212,26 @@ test("session verifies Supabase identity and maps the Eurêka membership", async
   assert.deepEqual(body.projects, []);
 });
 
+test("authenticated local reads do not reactivate expired memberships", async () => {
+  const previousReadOnly = process.env.EUREKA_LOCAL_READ_ONLY;
+  process.env.EUREKA_LOCAL_READ_ONLY = "true";
+  try {
+    const database = mockDatabase();
+    const handler = createHandler({
+      createSql: () => database.sql,
+      fetchImpl: async () => Response.json({ id: "auth-user-1" }),
+    });
+    for (const path of ["/session", "/session/summary"]) {
+      const result = await handler(event(path, { headers: { cookie: "eureka_access=access-token" } }));
+      assert.equal(result.statusCode, 200);
+    }
+    assert.ok(!database.calls.some(({ query }) => query.startsWith("UPDATE trade_memberships SET status='active'")));
+  } finally {
+    if (previousReadOnly === undefined) delete process.env.EUREKA_LOCAL_READ_ONLY;
+    else process.env.EUREKA_LOCAL_READ_ONLY = previousReadOnly;
+  }
+});
+
 test("production checklist creation reaches the authenticated Supabase adapter", async () => {
   const previousReadOnly = process.env.EUREKA_LOCAL_READ_ONLY;
   delete process.env.EUREKA_LOCAL_READ_ONLY;

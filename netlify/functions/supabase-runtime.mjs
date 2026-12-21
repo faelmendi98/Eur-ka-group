@@ -128,11 +128,12 @@ export function createSupabaseBucket({ baseUrl, serviceKey, fetchImpl = fetch })
   };
 }
 
-export async function handleSupabaseV1(request, { sql, authUserId, baseUrl, serviceKey, fetchImpl = fetch }) {
+export async function handleSupabaseV1(request, { sql, authUserId, baseUrl, serviceKey, readOnly, fetchImpl = fetch }) {
   const env = {
     DB: createSqlCompatibility(sql),
     BUCKET: createSupabaseBucket({ baseUrl, serviceKey, fetchImpl }),
     AUTH_USER_ID: authUserId,
+    EUREKA_LOCAL_READ_ONLY: readOnly ? "true" : undefined,
   };
   return handleV1Api(request, env);
 }

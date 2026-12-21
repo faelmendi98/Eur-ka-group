@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { handler } from "../netlify/functions/save-landing-design.mjs";
+import { guiCss, parseGuiDesign } from "../app/gui-design.ts";
+import copyDefaults from "../app/gui-copy-defaults.json" with { type: "json" };
 
 test("enregistre uniquement un design valide depuis le serveur et le navigateur locaux", async () => {
   const previous = process.env.NETLIFY_DEV;
@@ -30,6 +32,19 @@ test("enregistre uniquement un design valide depuis le serveur et le navigateur 
     assert.equal((await handler({ ...event, body: "{}" })).statusCode, 400);
     assert.equal((await handler(event)).statusCode, 200);
     assert.deepEqual(JSON.parse(await readFile(join(dir, "app", "landing-design.json"), "utf8")), JSON.parse(event.body));
+    const gui = { rules: [{ selector: "main.login-screen > section.login-card > h1", style: { fontFamily: "Georgia", fontSize: 24, color: "#ffffff" } }] };
+    assert.equal((await handler({ ...event, body: JSON.stringify({ kind: "application", design: gui }) })).statusCode, 200);
+    assert.deepEqual(JSON.parse(await readFile(join(dir, "app", "gui-design.json"), "utf8")), gui);
+    assert.match(guiCss(parseGuiDesign(gui)), /font-size:24px !important/);
+    assert.equal((await handler({ ...event, body: JSON.stringify({ kind: "application", design: { rules: [{ selector: "body{}", style: { color: "red" } }] } }) })).statusCode, 400);
+    assert.deepEqual(JSON.parse(await readFile(join(dir, "app", "gui-design.json"), "utf8")), gui);
+    const key = Object.keys(copyDefaults).find((id) => copyDefaults[id] === "Connexion");
+    assert.ok(key);
+    const texts = { [key]: "Accès" };
+    assert.equal((await handler({ ...event, body: JSON.stringify({ kind: "application-copy", texts }) })).statusCode, 200);
+    assert.deepEqual(JSON.parse(await readFile(join(dir, "app", "gui-copy.json"), "utf8")), texts);
+    assert.equal((await handler({ ...event, body: JSON.stringify({ kind: "application-copy", texts: { "private-user-data": "test" } }) })).statusCode, 400);
+    assert.deepEqual(JSON.parse(await readFile(join(dir, "app", "gui-copy.json"), "utf8")), texts);
   } finally {
     process.chdir(originalDir);
     if (previous === undefined) delete process.env.NETLIFY_DEV;
