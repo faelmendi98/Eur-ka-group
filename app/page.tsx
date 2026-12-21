@@ -8,6 +8,15 @@ import { isPendingPlatformUser } from "./admin-users";
 import LandingPage from "./landing-page";
 import { isApplicationEntry } from "./site-entry";
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+type EmailAvailability = "idle" | "checking" | "available" | "taken" | "invalid";
+async function checkEmailAvailability(email: string): Promise<"available" | "taken"> {
+  const response = await fetch(`/api/v1/auth/email-availability?email=${encodeURIComponent(email.trim())}`, { cache: "no-store" });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || "Vérification de l’adresse indisponible.");
+  return result.available === false ? "taken" : "available";
+}
+
 const navByRole: Record<string, string[][]> = {
   "Admin Eurêka": [
     ["Accueil", "⌂"],
@@ -1687,11 +1696,17 @@ function LegalLinks(){const[opened,setOpened]=useState<{title:string;content:str
 function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, onRefresh }: { status:"loading"|"anonymous"|"no-access"|"error"; identity?:{name:string;email:string}; trades:PlatformTrade[]; pendingInfo?:{kind:"admin"|"membership";label:string}; error?:string; onRefresh:(summary?:any)=>Promise<void> }) {
   const [mode,setMode]=useState<"login"|"register"|"admin-register"|"forgot"|"reset">("login");const [emailValue,setEmailValue]=useState("");const [password,setPassword]=useState("");const [newPassword,setNewPassword]=useState("");const [displayName,setDisplayName]=useState("");const [invitationCode,setInvitationCode]=useState("");const [resetCode,setResetCode]=useState("");const [inviteRefreshToken,setInviteRefreshToken]=useState("");const [isInviteActivation,setIsInviteActivation]=useState(false);
   const [publicTrades,setPublicTrades]=useState<PlatformTrade[]>(trades);const [tradeId,setTradeId]=useState(""); const [requestedRole,setRequestedRole]=useState<"freelance"|"mandataire">("freelance"); const [message,setMessage]=useState(""); const [file,setFile]=useState<File|null>(null); const [sending,setSending]=useState(false); const [feedback,setFeedback]=useState("");
-  const emailIsValid=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue.trim());
+  const [emailAvailability,setEmailAvailability]=useState<EmailAvailability>("idle");
+  const emailIsValid=EMAIL_PATTERN.test(emailValue.trim());
   useEffect(()=>{
-    if((mode==="register"||mode==="admin-register")&&emailValue&&!emailIsValid)setFeedback("Adresse e-mail invalide.");
-    else setFeedback(current=>current==="Adresse e-mail invalide."?"":current);
-  },[emailValue,emailIsValid,mode]);
+    if((mode!=="register"&&mode!=="admin-register")||!emailValue.trim()){setEmailAvailability("idle");return}
+    const email=emailValue.trim();
+    if(!EMAIL_PATTERN.test(email)){setEmailAvailability("invalid");return}
+    setEmailAvailability("checking");
+    let active=true;
+    const timer=window.setTimeout(()=>{void checkEmailAvailability(email).then(status=>{if(active)setEmailAvailability(status)}).catch(()=>{if(active)setEmailAvailability("idle")})},500);
+    return()=>{active=false;window.clearTimeout(timer)};
+  },[emailValue,mode]);
   useEffect(()=>{const fragment=new URLSearchParams(window.location.hash.slice(1));const accessToken=fragment.get("access_token");const authType=fragment.get("type");if((authType==="recovery"||authType==="invite")&&accessToken){setResetCode(accessToken);setIsInviteActivation(authType==="invite");if(authType==="invite")setInviteRefreshToken(fragment.get("refresh_token")||"");setMode("reset");window.history.replaceState(null,"",`${window.location.pathname}${window.location.search}`);return}if(fragment.get("error_code")==="otp_expired"){setFeedback("Ce lien d’invitation est expiré ou a déjà été utilisé. Demandez un nouvel e-mail d’invitation.");window.history.replaceState(null,"",`${window.location.pathname}${window.location.search}`);return}if(authType==="signup"&&accessToken){const refreshToken=fragment.get("refresh_token");const expiresIn=Number(fragment.get("expires_in"));void fetch("/api/v1/auth/session",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({accessToken,refreshToken,expiresIn})}).then(async response=>{if(!response.ok){const result=await response.json().catch(()=>({}));setFeedback(result.error||"Impossible de confirmer votre adresse e-mail.");return}window.history.replaceState(null,"",`${window.location.pathname}${window.location.search}`);onRefresh()}).catch(()=>setFeedback("Le service de confirmation est indisponible."))}},[onRefresh]);
   useEffect(()=>{if(status!=="anonymous")return;void fetch("/api/v1/public/trades",{cache:"no-store"}).then(response=>response.json()).then(data=>setPublicTrades((data.trades||[]).map((trade:any)=>({id:trade.id,name:trade.name,adminName:"",adhesionDocument:{id:"",name:"",description:"",fileName:"",url:"#"}})))).catch(()=>undefined)},[status,mode]);
   useEffect(()=>{if(!publicTrades.some(trade=>trade.id===tradeId))setTradeId(publicTrades[0]?.id||"")},[tradeId,publicTrades]);
