@@ -350,7 +350,7 @@ async function sessionState(env: V1Env, auth: Auth) {
     queryRows<Record<string,unknown>>("SELECT n.id,n.project_id,n.title,n.subject,n.description,n.created_by author_user_id,u.display_name author_name,n.created_at,COALESCE(n.status,'todo') status,gp.title project_title FROM global_project_notes n JOIN users u ON u.id=n.created_by LEFT JOIN global_projects gp ON gp.id=n.project_id WHERE n.created_by=? ORDER BY n.created_at DESC,n.id DESC",[auth.id]),
     env.DB.prepare("SELECT value_json FROM global_typography_settings WHERE setting_key='sitewide'").first<{value_json:unknown}>(),
     queryRows<Record<string,unknown>>(`SELECT * FROM quote_requests WHERE ${scope} ORDER BY created_at DESC`,scopeBindings),
-    queryRows<Record<string,unknown>>(`SELECT q.*,qr.mandataire_membership_id,qr.personal_number FROM quotes q JOIN quote_requests qr ON qr.id=q.quote_request_id WHERE ${scope.replaceAll("trade_id","q.trade_id")} ORDER BY q.created_at DESC`,scopeBindings),
+    queryRows<Record<string,unknown>>(`SELECT q.*,qr.mandataire_membership_id,qr.personal_number,p.status payment_status FROM quotes q JOIN quote_requests qr ON qr.id=q.quote_request_id LEFT JOIN simulated_quote_payments p ON p.quote_id=q.id WHERE ${scope.replaceAll("trade_id","q.trade_id")} ORDER BY q.created_at DESC`,scopeBindings),
     queryRows<Record<string,unknown>>(`SELECT * FROM missions WHERE ${scope} ORDER BY created_at DESC`,scopeBindings),
     queryRows<Record<string,unknown>>(`SELECT a.*,u.id user_id,u.display_name,tm.project_class,tm.credits,tm.rating FROM applications a JOIN trade_memberships tm ON tm.id=a.freelancer_membership_id JOIN users u ON u.id=tm.user_id WHERE ${scope.replaceAll("trade_id","a.trade_id")} ORDER BY a.created_at`,scopeBindings),
     queryRows<Record<string,unknown>>(`SELECT * FROM projects WHERE ${scope} ORDER BY created_at DESC`,scopeBindings),
@@ -394,6 +394,51 @@ async function sessionState(env: V1Env, auth: Auth) {
   const visibleProjectIds=new Set(projects.map((project:any)=>project.id));milestones=milestones.filter((milestone:any)=>visibleProjectIds.has(milestone.project_id));
   const personalChecklists=(await env.DB.prepare("SELECT id,source_project_id,source_project_title,name,items_json,created_at FROM personal_project_checklists WHERE owner_user_id=? ORDER BY created_at DESC").bind(auth.id).all<Record<string,unknown>>()).results.map(row=>({...row,items:typeof row.items_json==="string"?JSON.parse(String(row.items_json)):[]}));
   return { currentUser:{ id:auth.id,email:auth.email,eurekaEmail:ownEurekaEmail,name:auth.name,globalAdmin:auth.globalAdmin }, memberships:ownMemberships,trades,users,membershipRequests:requests,pendingAdminInvitation:pendingAdmin,adminInvitations,quoteRequests:quoteRequests,quotes,missions,applications,projects,milestones,invoices,tradeSettings,shareFolders,shareDocuments,workflowDocuments,notifications,globalProjects,globalNotes,personalChecklists,globalTypography:typography };
+}
+
+type CommissionSettings = { eurekaBasisPoints: number | null; tradeBasisPoints: Record<string, number> };
+
+function isCommissionRate(value:unknown):value is number {
+  return typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<=10_000;
+}
+
+function parseCommissionSettings(value:unknown):CommissionSettings|null {
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const record=value as Record<string,unknown>;
+  const eureka=record.eurekaBasisPoints;
+  if(eureka!==null&&!isCommissionRate(eureka))return null;
+  if(!record.tradeBasisPoints||typeof record.tradeBasisPoints!=="object"||Array.isArray(record.tradeBasisPoints))return null;
+  const rates:Record<string,number>=Object.create(null);
+  for(const [tradeId,rate] of Object.entries(record.tradeBasisPoints)){
+    if(!tradeId||!isCommissionRate(rate)||(eureka!==null&&rate+eureka>10_000))return null;
+    rates[tradeId]=rate;
+  }
+  return {eurekaBasisPoints:eureka,tradeBasisPoints:rates};
+}
+
+async function handleCommissionSettings(request:Request,env:V1Env,auth:Auth){
+  if(!auth.globalAdmin)return fail("Accès réservé à l’Admin Eurêka.",403,"forbidden");
+  if(request.method!=="GET"&&request.method!=="PUT")return fail("Méthode non autorisée.",405);
+  const row=await env.DB.prepare("SELECT settings_json,revision FROM finance_commission_settings WHERE id='commission'").first<{settings_json:string;revision:number}>();
+  if(!row)return fail("Les paramètres de commissions ne sont pas initialisés.",500,"commission_settings_missing");
+  const trades=(await env.DB.prepare("SELECT id FROM trades WHERE status!='archived'").all<{id:string}>()).results;
+  const validIds=new Set(trades.map(trade=>trade.id));
+  if(request.method==="GET"){
+    let raw:unknown;
+    try{raw=JSON.parse(row.settings_json)}catch{return fail("Les paramètres de commissions enregistrés sont invalides.",500,"invalid_commission_settings")}
+    const settings=parseCommissionSettings(raw);
+    if(!settings)return fail("Les paramètres de commissions enregistrés sont invalides.",500,"invalid_commission_settings");
+    settings.tradeBasisPoints=Object.fromEntries(Object.entries(settings.tradeBasisPoints).filter(([tradeId])=>validIds.has(tradeId)));
+    return reply({settings,revision:Number(row.revision)});
+  }
+  const input=await body(request);
+  if(!input||typeof input.revision!=="number"||!Number.isSafeInteger(input.revision)||input.revision<0)return fail("Révision invalide.",400,"validation_error");
+  const settings=parseCommissionSettings(input.settings);
+  if(!settings||Object.keys(settings.tradeBasisPoints).some(tradeId=>!validIds.has(tradeId)))return fail("Taux invalide : chaque taux doit être compris entre 0 et 100 %, et leur total ne doit pas dépasser 100 %.",400,"validation_error");
+  const result=await env.DB.prepare("UPDATE finance_commission_settings SET settings_json=?,revision=revision+1 WHERE id='commission' AND revision=?").bind(JSON.stringify(settings),input.revision).run();
+  if(!result.meta.changes)return fail("Ces paramètres ont changé. Rechargez-les avant de réessayer.",409,"revision_conflict");
+  await audit(env,auth,"finance.commissions_updated","finance_commission_settings","commission",null,settings);
+  return reply({settings,revision:input.revision+1});
 }
 
 async function handleTradeSettings(request:Request,env:V1Env,auth:Auth,settingId?:string,action?:string){
@@ -613,13 +658,36 @@ async function handleQuotes(request: Request, env: V1Env, auth: Auth, quoteId?: 
   if(request.method==="PATCH"&&quoteId&&action){
     const quote=await env.DB.prepare("SELECT q.*,qr.mandataire_membership_id FROM quotes q JOIN quote_requests qr ON qr.id=q.quote_request_id WHERE q.id=?").bind(quoteId).first<Record<string,unknown>>();if(!quote)return fail("Devis introuvable.",404);
     const member=await membership(env,auth.id,String(quote.trade_id),["mandataire"]);if(!member||member.id!==quote.mandataire_membership_id)return fail("Accès refusé.",403,"forbidden");
+    if(action==="payment"){
+      const input=await body(request);
+      const payerName=cleanText(input?.payerName,100);
+      const paymentMethod=String(input?.paymentMethod||"");
+      if(!payerName||!["transfer","card"].includes(paymentMethod))return fail("Indiquez le nom du payeur et un moyen de paiement simulé.",400);
+      const payment=await env.DB.prepare("SELECT status FROM simulated_quote_payments WHERE quote_id=?").bind(quoteId).first<{status:string}>();
+      if(!payment||quote.status!=="accepted")return fail("Aucun paiement simulé en attente pour ce devis.",409,"invalid_transition");
+      if(payment.status==="refused")return fail("Ce paiement simulé a été refusé.",409,"payment_refused");
+      const missionId=id("mis");
+      const results=await env.DB.batch([
+        env.DB.prepare("UPDATE simulated_quote_payments SET status='validated',payer_name=?,payment_method=?,updated_at=? WHERE quote_id=? AND status='pending'").bind(payerName,paymentMethod,now(),quoteId),
+        env.DB.prepare("INSERT INTO missions (id,trade_id,quote_id,mandataire_membership_id,title,required_class,required_credits,amount_cents,status,published_at) SELECT ?,q.trade_id,q.id,qr.mandataire_membership_id,q.project_name,q.project_class,q.required_credits,q.amount_cents,'published',? FROM quotes q JOIN quote_requests qr ON qr.id=q.quote_request_id JOIN simulated_quote_payments p ON p.quote_id=q.id WHERE q.id=? AND q.status='accepted' AND p.status='validated' ON CONFLICT(quote_id) DO NOTHING").bind(missionId,now(),quoteId),
+      ]);
+      const mission=await env.DB.prepare("SELECT id FROM missions WHERE quote_id=?").bind(quoteId).first<{id:string}>();
+      if(!mission)return fail("La publication de la mission a échoué.",500,"mission_not_published");
+      if(results[1].meta.changes){
+        const freelancers=(await env.DB.prepare("SELECT user_id FROM trade_memberships WHERE trade_id=? AND role='freelance' AND status='active'").bind(quote.trade_id).all<{user_id:string}>()).results;
+        for(const freelancer of freelancers)await notify(env,freelancer.user_id,String(quote.trade_id),"mission_published","Nouvelle mission",String(quote.project_name),`/missions/${mission.id}`);
+      }
+      return reply({id:quoteId,status:"accepted",paymentStatus:"validated",missionId:mission.id});
+    }
     if(String(quote.status)!=="sent")return fail("Cette décision n’est plus possible.",409,"invalid_transition");
     if(action==="revision"||action==="refuse"){const status=action==="revision"?"revision_requested":"refused";const input=await body(request);const message=cleanText(input?.message,1200);await env.DB.prepare("UPDATE quotes SET status=?,revision_message=?,decided_at=?,updated_at=? WHERE id=? AND status='sent'").bind(status,message||null,now(),now(),quoteId).run();await notify(env,String(quote.created_by),String(quote.trade_id),action==="revision"?"quote_revision":"quote_refused",action==="revision"?"Modification de devis demandée":"Devis refusé",String(quote.project_name),`/demandes-de-devis/${quote.quote_request_id}`);return reply({id:quoteId,status});}
     if(action!=="accept")return fail("Action inconnue.",404);
-    const missionId=id("mis");
-    await env.DB.batch([env.DB.prepare("UPDATE quotes SET status='accepted',decided_at=?,updated_at=? WHERE id=? AND status='sent'").bind(now(),now(),quoteId),env.DB.prepare("INSERT INTO missions (id,trade_id,quote_id,mandataire_membership_id,title,required_class,required_credits,amount_cents,status,published_at) VALUES (?,?,?,?,?,?,?,?,'published',?)").bind(missionId,quote.trade_id,quoteId,quote.mandataire_membership_id,quote.project_name,quote.project_class,quote.required_credits,quote.amount_cents,now())]);
-    const freelancers=(await env.DB.prepare("SELECT user_id FROM trade_memberships WHERE trade_id=? AND role='freelance' AND status='active'").bind(quote.trade_id).all<{user_id:string}>()).results;for(const freelancer of freelancers)await notify(env,freelancer.user_id,String(quote.trade_id),"mission_published","Nouvelle mission",String(quote.project_name),`/missions/${missionId}`);
-    return reply({id:quoteId,status:"accepted",missionId});
+    const results=await env.DB.batch([
+      env.DB.prepare("UPDATE quotes SET status='accepted',decided_at=?,updated_at=? WHERE id=? AND status='sent'").bind(now(),now(),quoteId),
+      env.DB.prepare("INSERT INTO simulated_quote_payments (quote_id,status) SELECT id,'pending' FROM quotes WHERE id=? AND status='accepted' ON CONFLICT(quote_id) DO NOTHING").bind(quoteId),
+    ]);
+    if(!results[0].meta.changes)return fail("Cette décision n’est plus possible.",409,"invalid_transition");
+    return reply({id:quoteId,status:"accepted",paymentStatus:"pending"});
   }
   return fail("Méthode non autorisée.",405);
 }
@@ -1858,6 +1926,7 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="session"&&request.method==="GET"&&parts[1]==="summary")return reply(await sessionSummary(env,auth));
     if(parts[0]==="session"&&request.method==="GET"&&(parts[1]==="details"||!parts[1]))return reply(await sessionState(env,auth));
     if(parts[0]==="site-settings"&&parts[1]==="typography")return handleGlobalTypography(request,env,auth);
+    if(parts[0]==="finance"&&parts[1]==="commission-settings")return handleCommissionSettings(request,env,auth);
     if(parts[0]==="example-project")return handleExampleProject(request,env,auth);
     if(parts[0]==="trades")return handleTrades(request,env,auth);
     if(parts[0]==="admin-invitations")return handleAdminInvitations(request,env,auth,parts[1],parts[2]);
