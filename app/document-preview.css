@@ -1,0 +1,51 @@
+.document-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 65%);
+}
+
+.document-preview {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, 100%);
+  height: min(900px, 90vh);
+  background: #fff;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.document-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.document-preview header strong {
+  overflow-wrap: anywhere;
+}
+
+.document-preview iframe {
+  width: 100%;
+  flex: 1;
+  border: 0;
+}
+
+.document-preview p {
+  padding: 1rem;
+}
+
+button.global-project-file-consult {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.document-template-grid footer > button {
+  width: 100%;
+}

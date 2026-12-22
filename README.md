@@ -78,6 +78,8 @@ Le runtime est configuré dans `netlify.toml` et `netlify/functions/v1.mjs`. Sup
 
 La fonction Netlify gère la connexion Supabase, puis délègue les routes métier à `worker/v1-api.ts` via un adaptateur PostgreSQL/Storage. Les fichiers privés sont stockés dans le bucket Supabase `eureka-documents`.
 
+L’action « Consulter » affiche les PDF dans la plateforme pour les utilisateurs autorisés. Les formats Word, Excel et CAO ne disposent pas encore d’aperçu. Les transferts passent actuellement par les réponses et requêtes Netlify tamponnées : leur limite de 6 Mo, réduite par l’encodage des fichiers binaires, peut empêcher le transfert de fichiers plus volumineux.
+
 Avant un déploiement Netlify, renseigner côté serveur `SUPABASE_URL`, `SUPABASE_DB_URL` et `SUPABASE_SERVICE_ROLE_KEY`. Ne pas les préfixer par `NEXT_PUBLIC_`. Ajouter l’URL Netlify dans la configuration Auth Supabase (**Site URL** et redirections autorisées) pour les flux de vérification et de récupération.
 
 L’activation d’une invitation administrateur reste à finaliser. Les migrations Supabase doivent être appliquées dans l’ordre avant déploiement.

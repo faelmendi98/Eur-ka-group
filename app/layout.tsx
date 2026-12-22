@@ -4,6 +4,7 @@ import "./overrides.css";
 import "./quote-popup.css";
 import "./mandate-parameters.css";
 import "./mvp-documents.css";
+import "./document-preview.css";
 import "./freelance-summary.css";
 import "./account-menu.css";
 import "./account-placement.css";
