@@ -12,7 +12,7 @@ class Statement {
   async run(){const result=this.db.prepare(this.sql).run(...this.values);return {meta:{changes:Number(result.changes)}}}
 }
 class D1 {
-  constructor(){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql","0013_project_number_toolbox.sql","0014_notification_reminders.sql","0015_project_checklist_uses.sql","0016_trade_membership_suspension.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
+  constructor(){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql","0013_project_number_toolbox.sql","0014_notification_reminders.sql","0015_project_checklist_uses.sql","0016_trade_membership_suspension.sql","0017_finance_commission_settings.sql","0018_simulated_quote_payments.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
   prepare(sql){this.queries.push(sql);return new Statement(this.sqlite,sql)}
   async batch(statements){this.sqlite.exec("BEGIN");try{const results=[];for(const statement of statements)results.push(await statement.run());this.sqlite.exec("COMMIT");return results}catch(error){this.sqlite.exec("ROLLBACK");throw error}}
 }
@@ -22,6 +22,25 @@ const env=()=>({DB:new D1(),BUCKET:new Bucket(),OWNER_BOOTSTRAP_EMAIL:"fael@exam
 async function call(runtime,method,path,cookie,payload){const headers={};if(cookie)headers.cookie=cookie;let body;if(payload instanceof FormData)body=payload;else if(payload!==undefined){headers["content-type"]="application/json";body=JSON.stringify(payload)}const response=await handleV1Api(new Request(`https://example.test/api/v1${path}`,{method,headers,body}),runtime);return {status:response.status,data:await response.json(),cookie:response.headers.get("set-cookie")?.split(";")[0]||cookie}}
 async function register(runtime,name,email,password="Motdepasse1",extra={}){const result=await call(runtime,"POST","/auth/register","",{name,email,password,...extra});assert.equal(result.status,201);return result.cookie}
 async function form(fields,fileName="document.pdf"){const data=new FormData();for(const [key,value] of Object.entries(fields))data.set(key,String(value));data.set("file",new File(["contenu"],fileName,{type:"application/pdf"}));return data}
+
+test("commissions : accès réservé, validation et protection contre les modifications concurrentes",async()=>{
+  const runtime=env();
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const member=await register(runtime,"Membre","member@example.ch");
+  const path="/finance/commission-settings";
+  assert.equal((await call(runtime,"GET",path,member)).status,403);
+  const initial=await call(runtime,"GET",path,owner);
+  assert.deepEqual(initial.data,{settings:{eurekaBasisPoints:null,tradeBasisPoints:{}},revision:0});
+  const settings={eurekaBasisPoints:1250,tradeBasisPoints:{"trade-rd-horlogerie":2500}};
+  assert.equal((await call(runtime,"PUT",path,member,{settings,revision:0})).status,403);
+  assert.equal((await call(runtime,"PUT",path,owner,{settings,revision:0})).status,200);
+  assert.deepEqual((await call(runtime,"GET",path,owner)).data,{settings,revision:1});
+  assert.equal((await call(runtime,"PUT",path,owner,{settings,revision:0})).status,409);
+  assert.equal((await call(runtime,"PUT",path,owner,{settings:{...settings,eurekaBasisPoints:8000},revision:1})).status,400);
+  assert.equal((await call(runtime,"PUT",path,owner,{settings:{...settings,tradeBasisPoints:{"unknown":5}},revision:1})).status,400);
+  assert.equal((await call(runtime,"PUT",path,owner,{settings:{...settings,eurekaBasisPoints:12.5},revision:1})).status,400);
+  assert.deepEqual((await call(runtime,"GET",path,owner)).data,{settings,revision:1});
+});
 
 test("comptes Eurêka, permissions et workflow persistant",async()=>{
   const runtime=env();
@@ -68,11 +87,23 @@ test("comptes Eurêka, permissions et workflow persistant",async()=>{
 
   const quoteRequest=await call(runtime,"POST","/quote-requests",mandataire.account,await form({tradeId,personalNumber:"DEV-001",projectName:"Projet réel"},"demande.pdf"));assert.equal(quoteRequest.status,201);
   const quote=await call(runtime,"POST","/quotes",admin,{requestId:quoteRequest.data.id,projectClass:"C",requiredCredits:30,amountCents:1250000,eurekaNumber:"EUR-001",projectName:"Projet réel"});assert.equal(quote.status,201);
+  assert.equal((await call(runtime,"PATCH",`/quotes/${quote.data.id}/payment`,mandataire.account,{payerName:"Test",paymentMethod:"transfer"})).status,409);
+  assert.equal((await call(runtime,"PATCH",`/quotes/${quote.data.id}/accept`,freelance.account,{})).status,403);
   const accepted=await call(runtime,"PATCH",`/quotes/${quote.data.id}/accept`,mandataire.account,{});assert.equal(accepted.status,200);
-  const denied=await call(runtime,"POST",`/missions/${accepted.data.missionId}/applications`,foreign,{});assert.equal(denied.status,403);
-  const applied=await call(runtime,"POST",`/missions/${accepted.data.missionId}/applications`,freelance.account,{});assert.equal(applied.status,201);
-  const assigned=await call(runtime,"POST",`/missions/${accepted.data.missionId}/assign`,mandataire.account,{applicationId:applied.data.id});assert.equal(assigned.status,201);
-  const duplicate=await call(runtime,"POST",`/missions/${accepted.data.missionId}/assign`,mandataire.account,{applicationId:applied.data.id});assert.notEqual(duplicate.status,201);
+  assert.equal(accepted.data.paymentStatus,"pending");
+  assert.equal(runtime.DB.sqlite.prepare("SELECT COUNT(*) count FROM missions WHERE quote_id=?").get(quote.data.id).count,0);
+  assert.equal((await call(runtime,"GET","/session",mandataire.account)).data.quotes.find(q=>q.id===quote.data.id).payment_status,"pending");
+  assert.equal((await call(runtime,"PATCH",`/quotes/${quote.data.id}/payment`,freelance.account,{payerName:"Test",paymentMethod:"transfer"})).status,403);
+  assert.equal((await call(runtime,"PATCH",`/quotes/${quote.data.id}/payment`,mandataire.account,{payerName:"",paymentMethod:"transfer"})).status,400);
+  assert.equal(runtime.DB.sqlite.prepare("SELECT COUNT(*) count FROM missions WHERE quote_id=?").get(quote.data.id).count,0);
+  const paid=await call(runtime,"PATCH",`/quotes/${quote.data.id}/payment`,mandataire.account,{payerName:"Mandataire Test",paymentMethod:"transfer"});assert.equal(paid.status,200);assert.equal(paid.data.paymentStatus,"validated");
+  const repeated=await call(runtime,"PATCH",`/quotes/${quote.data.id}/payment`,mandataire.account,{payerName:"Mandataire Test",paymentMethod:"transfer"});assert.equal(repeated.data.missionId,paid.data.missionId);
+  assert.equal((await call(runtime,"GET","/session",freelance.account)).data.missions.some(m=>m.id===paid.data.missionId),true);
+  assert.equal((await call(runtime,"GET","/session",mandataire.account)).data.quotes.find(q=>q.id===quote.data.id).payment_status,"validated");
+  const denied=await call(runtime,"POST",`/missions/${paid.data.missionId}/applications`,foreign,{});assert.equal(denied.status,403);
+  const applied=await call(runtime,"POST",`/missions/${paid.data.missionId}/applications`,freelance.account,{});assert.equal(applied.status,201);
+  const assigned=await call(runtime,"POST",`/missions/${paid.data.missionId}/assign`,mandataire.account,{applicationId:applied.data.id});assert.equal(assigned.status,201);
+  const duplicate=await call(runtime,"POST",`/missions/${paid.data.missionId}/assign`,mandataire.account,{applicationId:applied.data.id});assert.notEqual(duplicate.status,201);
   const project=runtime.DB.sqlite.prepare("SELECT * FROM projects WHERE id=?").get(assigned.data.projectId);assert.equal(project.trade_id,tradeId);assert.equal(project.freelancer_membership_id,freelance.membership.id);
   assert.equal(runtime.DB.sqlite.prepare("SELECT reserved_credits FROM trade_memberships WHERE id=?").get(freelance.membership.id).reserved_credits,30);
 });

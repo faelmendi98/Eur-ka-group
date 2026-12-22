@@ -1,0 +1,53 @@
+.commission-settings {
+  display: grid;
+  gap: 12px;
+  margin: 18px;
+  padding: 18px;
+  border: 1px solid #a8732f;
+  border-radius: 12px;
+  background: #4a2b19;
+  color: #efd3a2;
+}
+
+.commission-settings label {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.commission-settings input {
+  width: 110px;
+  padding: 9px;
+  border: 1px solid #a8732f;
+  border-radius: 7px;
+  background: #fff;
+  color: #25180e;
+}
+
+.commission-settings small {
+  color: #d7bd98;
+}
+
+.commission-settings button {
+  padding: 9px 14px;
+  border: 1px solid #c29148;
+  border-radius: 8px;
+  background: #5a371f;
+  color: #f5e4c8;
+  cursor: pointer;
+}
+
+.commission-settings button.primary {
+  background: #d69b3a;
+  color: #2d190d;
+}
+
+.commission-settings button:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.commission-settings p {
+  margin: 0;
+  color: #f5dfb8;
+}

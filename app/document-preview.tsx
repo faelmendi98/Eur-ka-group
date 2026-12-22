@@ -4,10 +4,13 @@ import { useEffect, useState, type ReactNode } from "react";
 
 function PreviewDialog({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
   const [previewUrl, setPreviewUrl] = useState("");
+  const [previewHtml, setPreviewHtml] = useState("");
   const [error, setError] = useState("");
+  const isPdf = /\.pdf$/i.test(name);
+  const isDocx = /\.docx$/i.test(name);
 
   useEffect(() => {
-    if (!/\.pdf$/i.test(name)) return;
+    if (!isPdf && !isDocx) return;
     const controller = new AbortController();
     let objectUrl = "";
     async function load() {
@@ -16,10 +19,23 @@ function PreviewDialog({ url, name, onClose }: { url: string; name: string; onCl
         if (!response.ok) throw new Error("Impossible de charger ce document. Vérifiez vos droits et réessayez.");
         const blob = await response.blob();
         if (controller.signal.aborted) return;
-        objectUrl = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
-        setPreviewUrl(objectUrl);
+        if (isPdf) {
+          objectUrl = URL.createObjectURL(new Blob([blob], { type: "application/pdf" }));
+          setPreviewUrl(objectUrl);
+        } else {
+          const { renderAsync } = await import("docx-preview");
+          const container = document.createElement("div");
+          await renderAsync(await blob.arrayBuffer(), container, undefined, {
+            ignoreLastRenderedPageBreak: false,
+            renderAltChunks: false,
+            useBase64URL: true,
+          });
+          if (controller.signal.aborted) return;
+          container.querySelectorAll("a").forEach(link => link.removeAttribute("href"));
+          setPreviewHtml(`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"></head><body>${container.innerHTML}</body></html>`);
+        }
       } catch (reason) {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Impossible de charger ce document.");
+        if (!controller.signal.aborted) setError(reason instanceof Error && !isDocx ? reason.message : "Impossible de charger ou d’afficher ce document.");
       }
     }
     void load();
@@ -27,15 +43,17 @@ function PreviewDialog({ url, name, onClose }: { url: string; name: string; onCl
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [url, name]);
+  }, [url, isPdf, isDocx]);
 
-  const supported = /\.pdf$/i.test(name);
+  const supported = isPdf || isDocx;
   return <div className="document-preview-backdrop" onMouseDown={onClose}>
     <section className="document-preview" role="dialog" aria-modal="true" aria-label={`Aperçu de ${name}`} onMouseDown={event => event.stopPropagation()}>
       <header><strong>{name}</strong><button type="button" onClick={onClose}>Fermer</button></header>
-      {!supported ? <p>La prévisualisation de ce format n’est pas encore disponible.</p>
+      {isDocx && <p className="document-preview-notice">L’aperçu peut différer de la mise en page dans Word.</p>}
+      {!supported ? <p>La prévisualisation de ce format n’est pas encore disponible. Pour un ancien fichier Word, utilisez le format DOCX ou PDF.</p>
         : error ? <p role="alert">{error}</p>
         : previewUrl ? <iframe title={`Aperçu de ${name}`} src={previewUrl} />
+        : previewHtml ? <iframe title={`Aperçu de ${name}`} sandbox="" srcDoc={previewHtml} />
         : <p>Chargement du document…</p>}
     </section>
   </div>;

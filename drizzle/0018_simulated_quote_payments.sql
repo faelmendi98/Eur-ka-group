@@ -1,0 +1,8 @@
+CREATE TABLE simulated_quote_payments (
+  quote_id TEXT PRIMARY KEY REFERENCES quotes(id),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','validated','refused')),
+  payer_name TEXT,
+  payment_method TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
