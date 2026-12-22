@@ -26,11 +26,14 @@ async function netlifyResponse(result) {
   const headers = Object.fromEntries(
     [...result.headers.entries()].filter(([name]) => name.toLowerCase() !== "set-cookie"),
   );
+  const isDocument = result.headers.has("content-disposition");
   return {
     statusCode: result.status,
     headers,
     ...(cookies.length ? { multiValueHeaders: { "set-cookie": cookies } } : {}),
-    body: await result.text(),
+    ...(isDocument
+      ? { body: Buffer.from(await result.arrayBuffer()).toString("base64"), isBase64Encoded: true }
+      : { body: await result.text() }),
   };
 }
 

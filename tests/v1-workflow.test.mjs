@@ -282,6 +282,12 @@ test("explorateur de documents : dossiers imbriqués et droits d'accès",async()
   const document=await handleV1Api(new Request(`https://example.test/api/v1/global-project-documents/${upload.data.id}/download`,{headers:{cookie:owner}}),runtime);
   assert.equal(document.status,200);
   assert.equal(await document.text(),"contenu");
+  assert.equal((await handleV1Api(new Request(`https://example.test/api/v1/global-project-documents/${upload.data.id}/download`,{headers:{cookie:member}}),runtime)).status,403);
+  assert.equal((await handleV1Api(new Request(`https://example.test/api/v1/global-project-documents/${upload.data.id}/download`,{headers:{cookie:outsider}}),runtime)).status,404);
+  assert.equal((await call(runtime,"PUT",`/global-projects/${projectId}/permissions/${memberId}`,owner,{canImport:false,canExport:true,canMove:false,canDelete:false,canModify:false})).status,200);
+  const memberDocument=await handleV1Api(new Request(`https://example.test/api/v1/global-project-documents/${upload.data.id}/download`,{headers:{cookie:member}}),runtime);
+  assert.equal(memberDocument.status,200);
+  assert.equal(await memberDocument.text(),"contenu");
 });
 
 test("suppression d'un volet avec ses tâches et documents",async()=>{

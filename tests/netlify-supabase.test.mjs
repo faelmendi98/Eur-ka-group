@@ -212,6 +212,36 @@ test("session verifies Supabase identity and maps the Eurêka membership", async
   assert.deepEqual(body.projects, []);
 });
 
+test("authenticated document downloads preserve binary bytes through the Netlify adapter", async () => {
+  const database = mockDatabase();
+  const unsafe = database.sql.unsafe;
+  const bytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0x80, 0xff, 0xc3, 0x28]);
+  database.sql.unsafe = async (statement, values) => {
+    if (statement.includes("FROM documents WHERE id=")) return [{
+      id: "doc-1", trade_id: "trade-1", visibility: "trade_freelance",
+      storage_key: "trades/trade-1/doc-1", original_name: "test.pdf",
+      mime_type: "application/pdf", size_bytes: bytes.length,
+    }];
+    return unsafe(statement, values);
+  };
+  const handler = createHandler({
+    createSql: () => database.sql,
+    fetchImpl: async (url) => {
+      if (String(url).includes("/auth/v1/user")) return Response.json({ id: "auth-user-1" });
+      if (String(url).includes("/storage/v1/object/")) return new Response(bytes);
+      throw new Error(`Unexpected request: ${url}`);
+    },
+  });
+  const result = await handler(event("/documents/doc-1/download", {
+    headers: { cookie: "eureka_access=access-token" },
+  }));
+  assert.equal(result.statusCode, 200);
+  assert.equal(result.isBase64Encoded, true);
+  assert.deepEqual(Buffer.from(result.body, "base64"), bytes);
+  assert.equal(result.headers["content-length"], String(bytes.length));
+  assert.match(result.headers["content-disposition"], /^attachment;/);
+});
+
 test("authenticated local reads do not reactivate expired memberships", async () => {
   const previousReadOnly = process.env.EUREKA_LOCAL_READ_ONLY;
   process.env.EUREKA_LOCAL_READ_ONLY = "true";
