@@ -278,6 +278,8 @@ body .role-note button{font-size:18px}
 .global-projects-board .global-project-submodal>header span{color:#c79750;font-size:8px;letter-spacing:1.2px}
 .global-projects-board .global-project-submodal>header h3{margin:6px 0 0;color:#f0d8aa;font:23px Georgia}
 .global-projects-board .global-project-submodal>header button{width:34px;height:34px;border:1px solid #9f6a31;border-radius:50%;background:transparent;color:#e4bb75;font-size:22px}
+
+.candidate-confirm-backdrop{z-index:120}
 .global-projects-board .global-project-submodal .global-project-participant-list{grid-column:auto}
 .global-projects-board .global-project-item-form{gap:14px}
 .global-projects-board .global-project-item-form>label{display:grid;gap:7px;color:#d7bb8f;font-size:10px}
