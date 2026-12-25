@@ -106,6 +106,9 @@ test("comptes Eurêka, permissions et workflow persistant",async()=>{
   const duplicate=await call(runtime,"POST",`/missions/${paid.data.missionId}/assign`,mandataire.account,{applicationId:applied.data.id});assert.notEqual(duplicate.status,201);
   const project=runtime.DB.sqlite.prepare("SELECT * FROM projects WHERE id=?").get(assigned.data.projectId);assert.equal(project.trade_id,tradeId);assert.equal(project.freelancer_membership_id,freelance.membership.id);
   assert.equal(runtime.DB.sqlite.prepare("SELECT reserved_credits FROM trade_memberships WHERE id=?").get(freelance.membership.id).reserved_credits,30);
+  const globalProject=runtime.DB.sqlite.prepare("SELECT status FROM global_projects WHERE id=?").get(assigned.data.projectId);assert.equal(globalProject.status,"active");
+  const globalParticipants=runtime.DB.sqlite.prepare("SELECT COUNT(*) count FROM global_project_participants WHERE project_id=? AND status='accepted'").get(assigned.data.projectId);assert.equal(globalParticipants.count,2);
+  const specification=runtime.DB.sqlite.prepare("SELECT content_json FROM global_project_specifications WHERE project_id=?").get(assigned.data.projectId);assert.equal(JSON.parse(specification.content_json).requiredCredits,"30");
 });
 
 test("gestion de l’accès d’un membre limitée au métier, durée et réactivation",async()=>{

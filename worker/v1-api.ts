@@ -36,7 +36,7 @@ const defaultTypography = {
 
 function defaultSpecification(title:string){
   return {
-    projectName:title,reference:"",client:"",manager:"",createdAt:now().slice(0,10),version:"1.0",
+    projectName:title,projectClass:"C",requiredCredits:"30",reference:"",client:"",manager:"",createdAt:now().slice(0,10),version:"1.0",
     need:"",context:"",problem:"",mainObjective:"",secondaryObjectives:"",expectedResults:"",
     included:"",excluded:"",limits:"",functionalRequirements:"",technicalRequirements:"",
     designConstraints:"",manufacturingConstraints:"",costConstraints:"",scheduleConstraints:"",
@@ -712,9 +712,22 @@ async function handleAssignment(request: Request, env: V1Env, auth: Auth, missio
   const freelancer=await env.DB.prepare("SELECT * FROM trade_memberships WHERE id=? AND trade_id=? AND role='freelance' AND status='active'").bind(application.freelancer_membership_id,mission.trade_id).first<Record<string,unknown>>();if(!freelancer)return fail("Freelance indisponible.",409);
   if(Number(freelancer.credits)-Number(freelancer.reserved_credits)<Number(mission.required_credits))return fail("Les crédits disponibles sont insuffisants.",409,"credits_changed");
   const projectId=id("prj"), assignmentId=id("asn"), eventId=id("evt");
-  const batch=await env.DB.batch([env.DB.prepare("UPDATE missions SET status='assigned',updated_at=? WHERE id=? AND status='published'").bind(now(),missionId),env.DB.prepare("INSERT INTO projects (id,trade_id,mission_id,mandataire_membership_id,freelancer_membership_id,title,project_class,reserved_credits,amount_cents) SELECT ?,trade_id,id,mandataire_membership_id,?,?,required_class,required_credits,amount_cents FROM missions WHERE id=? AND status='assigned'").bind(projectId,application.freelancer_membership_id,mission.title,missionId),env.DB.prepare("INSERT INTO assignments (id,trade_id,mission_id,project_id,application_id,freelancer_membership_id,assigned_by_membership_id) VALUES (?,?,?,?,?,?,?)").bind(assignmentId,mission.trade_id,missionId,projectId,applicationId,application.freelancer_membership_id,mandataire.id),env.DB.prepare("UPDATE applications SET status=CASE WHEN id=? THEN 'selected' ELSE 'rejected' END,updated_at=? WHERE mission_id=? AND status='submitted'").bind(applicationId,now(),missionId),env.DB.prepare("UPDATE trade_memberships SET reserved_credits=reserved_credits+?,updated_at=? WHERE id=? AND credits-reserved_credits>=?").bind(mission.required_credits,now(),application.freelancer_membership_id,mission.required_credits),env.DB.prepare("INSERT INTO project_events (id,trade_id,project_id,actor_user_id,event_type,summary) VALUES (?,?,?,?,?,?)").bind(eventId,mission.trade_id,projectId,auth.id,"project.started","Projet démarré")]);
+  const freelancerUser=await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(freelancer.user_id).first<{id:string}>();
+  if(!freelancerUser)return fail("Compte freelance introuvable.",409,"freelancer_user_missing");
+  const batch=await env.DB.batch([
+    env.DB.prepare("UPDATE missions SET status='assigned',updated_at=? WHERE id=? AND status='published'").bind(now(),missionId),
+    env.DB.prepare("INSERT INTO projects (id,trade_id,mission_id,mandataire_membership_id,freelancer_membership_id,title,project_class,reserved_credits,amount_cents) SELECT ?,trade_id,id,mandataire_membership_id,?,?,required_class,required_credits,amount_cents FROM missions WHERE id=? AND status='assigned'").bind(projectId,application.freelancer_membership_id,mission.title,missionId),
+    env.DB.prepare("INSERT INTO assignments (id,trade_id,mission_id,project_id,application_id,freelancer_membership_id,assigned_by_membership_id) VALUES (?,?,?,?,?,?,?)").bind(assignmentId,mission.trade_id,missionId,projectId,applicationId,application.freelancer_membership_id,mandataire.id),
+    env.DB.prepare("UPDATE applications SET status=CASE WHEN id=? THEN 'selected' ELSE 'rejected' END,updated_at=? WHERE mission_id=? AND status='submitted'").bind(applicationId,now(),missionId),
+    env.DB.prepare("UPDATE trade_memberships SET reserved_credits=reserved_credits+?,updated_at=? WHERE id=? AND credits-reserved_credits>=?").bind(mission.required_credits,now(),application.freelancer_membership_id,mission.required_credits),
+    env.DB.prepare("INSERT INTO project_events (id,trade_id,project_id,actor_user_id,event_type,summary) VALUES (?,?,?,?,?,?)").bind(eventId,mission.trade_id,projectId,auth.id,"project.started","Projet démarré"),
+    env.DB.prepare("INSERT INTO global_projects (id,title,summary,status,created_by,is_example,created_at,updated_at) VALUES (?,?,?,'active',?,0,?,?) ON CONFLICT(id) DO UPDATE SET status='active',updated_at=excluded.updated_at").bind(projectId,String(mission.title),"Projet créé après la sélection du freelance.",auth.id,now(),now()),
+    env.DB.prepare("INSERT INTO global_project_participants (project_id,user_id,status,accepted_at) VALUES (?,?,'accepted',?) ON CONFLICT(project_id,user_id) DO UPDATE SET status='accepted',accepted_at=excluded.accepted_at").bind(projectId,auth.id,now()),
+    env.DB.prepare("INSERT INTO global_project_participants (project_id,user_id,status,accepted_at) VALUES (?,?,'accepted',?) ON CONFLICT(project_id,user_id) DO UPDATE SET status='accepted',accepted_at=excluded.accepted_at").bind(projectId,freelancerUser.id,now()),
+    env.DB.prepare("INSERT INTO global_project_specifications (project_id,content_json,locked,updated_by,updated_at) VALUES (?,?,0,?,?) ON CONFLICT(project_id) DO UPDATE SET content_json=excluded.content_json,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(projectId,JSON.stringify({...defaultSpecification(String(mission.title)),projectClass:String(mission.required_class),requiredCredits:String(mission.required_credits)}),auth.id,now()),
+  ]);
   if(!batch[0].meta.changes||!batch[1].meta.changes||!batch[4].meta.changes)return fail("La mission a déjà été attribuée ou les crédits ont changé.",409,"concurrent_assignment");
-  const candidates=(await env.DB.prepare("SELECT tm.user_id,a.status FROM applications a JOIN trade_memberships tm ON tm.id=a.freelancer_membership_id WHERE a.mission_id=?").bind(missionId).all<{user_id:string,status:string}>()).results;for(const candidate of candidates)await notify(env,candidate.user_id,String(mission.trade_id),candidate.status==="selected"?"freelancer_selected":"application_rejected",candidate.status==="selected"?"Vous avez été sélectionné":"Mission attribuée",String(mission.title),candidate.status==="selected"?`/projets/${projectId}`:"/tableau-de-missions");
+  const candidates=(await env.DB.prepare("SELECT tm.user_id,a.status FROM applications a JOIN trade_memberships tm ON tm.id=a.freelancer_membership_id WHERE a.mission_id=?").bind(missionId).all<{user_id:string,status:string}>()).results;for(const candidate of candidates)await notify(env,candidate.user_id,String(mission.trade_id),candidate.status==="selected"?"freelancer_selected":"application_rejected",candidate.status==="selected"?"Vous avez été sélectionné":"Postulation non retenue",String(mission.title),candidate.status==="selected"?`/projets/${projectId}`:"/tableau-de-missions");
   await audit(env,auth,"mission.assigned","mission",missionId,String(mission.trade_id),{projectId,applicationId});return reply({projectId,status:"in_progress"},201);
 }
 
@@ -1300,6 +1313,22 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
         if(typeof value==="string"&&value.length>12000)return fail("Un champ du cahier des charges dépasse la limite autorisée.",400,"invalid_specification");
         content[key]=typeof value==="string"?value:"";
       }
+      let existingContent:Record<string,string>=allowed;
+      if(current?.content_json){
+        try{existingContent=typeof current.content_json==="string"?JSON.parse(current.content_json):current.content_json as Record<string,string>}catch{}
+      }
+      if(!isProjectAdmin){
+        content.projectClass=existingContent.projectClass||"C";
+        content.requiredCredits=existingContent.requiredCredits||"30";
+      }else{
+        const projectClass=content.projectClass||existingContent.projectClass||"C";
+        const requiredCreditsText=content.requiredCredits||existingContent.requiredCredits||"30";
+        if(!isClass(projectClass))return fail("Classe du projet invalide.",400,"invalid_project_class");
+        const credits=int(requiredCreditsText,0,100);
+        if(credits===null)return fail("Nombre de crédits invalide.",400,"invalid_project_credits");
+        content.projectClass=projectClass;
+        content.requiredCredits=String(credits);
+      }
       content.projectName=content.projectName.trim().slice(0,160);
       await env.DB.prepare("INSERT INTO global_project_specifications (project_id,content_json,locked,updated_by,updated_at) VALUES (?,?,0,?,?) ON CONFLICT(project_id) DO UPDATE SET content_json=excluded.content_json,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(projectId,JSON.stringify(content),auth.id,now()).run();
       await audit(env,auth,"global_project.specification_updated","global_project",projectId,null);
@@ -1309,8 +1338,8 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
   }
   if(request.method==="POST"&&projectId&&action==="participants"&&!taskId){
     const project=await env.DB.prepare("SELECT id,title,created_by,is_example,status FROM global_projects WHERE id=?").bind(projectId).first<{id:string;title:string;created_by:string;is_example:number;status:string}>();
-    if(!project||project.is_example!==1)return fail("Projet exemple introuvable.",404);
-    if(!auth.globalAdmin&&project.created_by!==auth.id)return fail("Seul le propriétaire du projet exemple peut inviter des participants.",403,"project_admin_required");
+    if(!project)return fail("Projet introuvable.",404);
+    if(!auth.globalAdmin&&project.created_by!==auth.id)return fail("Seul le propriétaire du projet peut inviter des participants.",403,"project_admin_required");
     if(project.status==="archived")return fail("Ce projet est archivé.",409,"project_archived");
     const input=await body(request);
     const participantIds=Array.isArray(input?.participantIds)?[...new Set(input.participantIds.filter((value:unknown)=>typeof value==="string").map((value:string)=>cleanText(value,80)).filter(Boolean))]:[];
@@ -1321,7 +1350,7 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     for(const user of activeUsers){
       if(user.id===project.created_by)continue;
       const result=await env.DB.prepare("INSERT INTO global_project_participants (project_id,user_id,status) VALUES (?,?,'pending') ON CONFLICT(project_id,user_id) DO NOTHING").bind(projectId,user.id).run();
-      if(result.meta.changes){invited.push(user.id);await notify(env,user.id,null,"global_project_invitation","Invitation à un projet exemple",`Vous êtes invité à tester le projet exemple « ${project.title} ».`,`/global-projects/${projectId}`)}
+        if(result.meta.changes){invited.push(user.id);await notify(env,user.id,null,"global_project_invitation","Invitation à un projet",`Vous êtes invité à rejoindre le projet « ${project.title} ».`,`/global-projects/${projectId}`)}
     }
     return reply({projectId,invited},201);
   }
@@ -1618,7 +1647,10 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     const projectNumber=cleanText(input?.projectNumber,80);
     const title=cleanText(input?.title,160);
     const summary=cleanText(input?.summary,3000);
+    const projectClass=String(input?.projectClass||"C");
+    const requiredCredits=input?.requiredCredits===undefined?30:int(input.requiredCredits,0,100);
     if(!projectNumber||!title||!summary||!Array.isArray(input?.participantIds))return fail("N° de projet, nom, résumé et participants obligatoires.",400,"validation_error");
+    if(!isClass(projectClass)||requiredCredits===null)return fail("Classe ou nombre de crédits invalide.",400,"validation_error");
     const existingNumber=await env.DB.prepare("SELECT id FROM global_projects WHERE project_number=? COLLATE NOCASE").bind(projectNumber).first();
     if(existingNumber)return fail("Ce numéro de projet est déjà utilisé.",409,"project_number_duplicate");
     const participantIds=[...new Set((input.participantIds as unknown[]).map(value=>typeof value==="string"?cleanText(value,80):"").filter(value=>value&&value!==auth.id))];
@@ -1629,6 +1661,7 @@ async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectI
     const statements=[
       env.DB.prepare("INSERT INTO global_projects (id,project_number,title,summary,status,created_by) VALUES (?,?,?,?,'pending',?)").bind(projectIdNew,projectNumber,title,summary,auth.id),
       env.DB.prepare("INSERT INTO global_project_participants (project_id,user_id,status,accepted_at) VALUES (?,?,'accepted',?)").bind(projectIdNew,auth.id,now()),
+      env.DB.prepare("INSERT INTO global_project_specifications (project_id,content_json,locked,updated_by,updated_at) VALUES (?,?,0,?,?) ON CONFLICT(project_id) DO NOTHING").bind(projectIdNew,JSON.stringify({...defaultSpecification(title),projectClass,requiredCredits:String(requiredCredits)}),auth.id,now()),
       ...activeUsers.flatMap(participant=>[
         env.DB.prepare("INSERT INTO global_project_participants (project_id,user_id,status) VALUES (?,?,'pending')").bind(projectIdNew,participant.id),
         env.DB.prepare("INSERT INTO notifications (id,trade_id,user_id,kind,title,message,target_path) VALUES (?,NULL,?,?,?,?,?)").bind(id("not"),participant.id,"global_project_invitation","Invitation à un projet",`${auth.name} vous invite à prendre part au projet « ${title} ».`,`/global-projects/${projectIdNew}`),
