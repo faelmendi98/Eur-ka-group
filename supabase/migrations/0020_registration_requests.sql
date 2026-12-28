@@ -77,6 +77,8 @@ CREATE TABLE IF NOT EXISTS registration_documents (
 
     file_name TEXT NOT NULL,
     storage_path TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    size_bytes BIGINT NOT NULL CHECK (size_bytes > 0),
 
     uploaded_at TIMESTAMPTZ NOT NULL
         DEFAULT CURRENT_TIMESTAMP

@@ -604,6 +604,113 @@ async function handleMembershipRequests(request: Request, env: V1Env, auth: Auth
 async function storeWorkflowFile(env: V1Env, auth: Auth, file: File, link: {tradeId:string;area:string;visibility:string;quoteRequestId?:string;quoteId?:string;membershipRequestId?:string}) {
   if(file.size===0||file.size>maxUploadBytes)return fail("Le fichier doit être compris entre 1 octet et 20 Mo.",413,"file_size");const original=file.name.replace(/[\\/\0]/g,"_").slice(0,180);const ext=(original.split(".").pop()||"").toLowerCase();if(!allowedExtensions.has(ext))return fail("Ce format de fichier n’est pas autorisé.",415,"file_type");const document=id("doc"),key=`trades/${link.tradeId}/workflow/${link.area}/${document}`;await env.BUCKET.put(key,await file.arrayBuffer(),{httpMetadata:{contentType:file.type||"application/octet-stream"},customMetadata:{originalName:original,documentId:document}});try{await env.DB.prepare("INSERT INTO documents (id,trade_id,quote_request_id,quote_id,membership_request_id,area,owner_user_id,original_name,storage_key,mime_type,size_bytes,visibility) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(document,link.tradeId,link.quoteRequestId||null,link.quoteId||null,link.membershipRequestId||null,link.area,auth.id,original,key,file.type||"application/octet-stream",file.size,link.visibility).run();}catch{await env.BUCKET.delete(key);return fail("Impossible d’enregistrer le document.",500);}return {id:document,originalName:original};
 }
+type RegistrationDocumentType =
+  | "cv"
+  | "diploma"
+  | "professional_proof"
+  | "additional_document";
+
+async function storeRegistrationDocument(
+  env: V1Env,
+  file: File,
+  registrationRequestId: string,
+  documentType: RegistrationDocumentType
+) {
+  // Vérification de la taille
+  if (
+    file.size === 0 ||
+    file.size > maxRegistrationUploadBytes
+  ) {
+    return fail(
+      "Le document doit être compris entre 1 octet et 10 Mo.",
+      413,
+      "file_size"
+    );
+  }
+
+  // Nettoyage du nom du fichier
+  const originalName = file.name
+    .replace(/[\\/\0]/g, "_")
+    .slice(0, 180);
+
+  const extension = (
+    originalName.split(".").pop() || ""
+  ).toLowerCase();
+
+  // Vérification de l'extension
+  if (
+    !registrationDocumentExtensions[documentType].has(extension)
+  ) {
+    return fail(
+      "Format de document non autorisé.",
+      415,
+      "file_type"
+    );
+  }
+
+  const documentId = id("regdoc");
+
+  const storagePath =
+    `registrations/${registrationRequestId}/${documentId}`;
+
+  // Enregistrement dans Supabase Storage
+  await env.BUCKET.put(
+    storagePath,
+    await file.arrayBuffer(),
+    {
+      httpMetadata: {
+        contentType:
+          file.type || "application/octet-stream",
+      },
+      customMetadata: {
+        originalName,
+        documentId,
+      },
+    }
+  );
+
+  // Enregistrement des métadonnées en base
+  try {
+    await env.DB.prepare(
+      `INSERT INTO registration_documents
+       (
+         id,
+         registration_request_id,
+         document_type,
+         file_name,
+         storage_path,
+         mime_type,
+         size_bytes
+       )
+       VALUES (?,?,?,?,?,?,?)`
+    )
+      .bind(
+        documentId,
+        registrationRequestId,
+        documentType,
+        originalName,
+        storagePath,
+        file.type || "application/octet-stream",
+        file.size
+      )
+      .run();
+  } catch {
+    // Nettoyage si l'insertion SQL échoue
+    await env.BUCKET.delete(storagePath);
+
+    return fail(
+      "Impossible d'enregistrer le document.",
+      500,
+      "document_storage_error"
+    );
+  }
+
+  return {
+    id: documentId,
+    fileName: originalName,
+    documentType,
+  };
+}
 
 async function handleMemberUpdate(request: Request, env: V1Env, auth: Auth, membershipId: string) {
   if(request.method!=="PATCH")return fail("Méthode non autorisée.",405);
