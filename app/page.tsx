@@ -1666,7 +1666,25 @@ function LegalLinks(){const[opened,setOpened]=useState<{title:string;content:str
 function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, onRefresh }: { status:"loading"|"anonymous"|"no-access"|"error"; identity?:{name:string;email:string}; trades:PlatformTrade[]; pendingInfo?:{kind:"admin"|"membership";label:string}; error?:string; onRefresh:(summary?:any)=>Promise<void> }) {
   const [mode,setMode]=useState<"login"|"register"|"admin-register"|"forgot"|"reset">("login");const [emailValue,setEmailValue]=useState("");const [password,setPassword]=useState("");const [newPassword,setNewPassword]=useState("");const [displayName,setDisplayName]=useState("");const [invitationCode,setInvitationCode]=useState("");const [resetCode,setResetCode]=useState("");const [inviteRefreshToken,setInviteRefreshToken]=useState("");const [isInviteActivation,setIsInviteActivation]=useState(false);
   const [publicTrades,setPublicTrades]=useState<PlatformTrade[]>(trades);const [tradeId,setTradeId]=useState(""); const [requestedRole,setRequestedRole]=useState<"freelance"|"mandataire">("freelance"); const [message,setMessage]=useState(""); const [file,setFile]=useState<File|null>(null); const [sending,setSending]=useState(false); const [feedback,setFeedback]=useState("");
-  const [emailAvailability,setEmailAvailability]=useState<EmailAvailability>("idle");
+ const [emailAvailability, setEmailAvailability] = useState<EmailAvailability>("idle");
+const [showAdditionalData, setShowAdditionalData] = useState(false);
+const [freelanceCV, setFreelanceCV] = useState<File | null>(null);
+
+const [freelanceDiplomas, setFreelanceDiplomas] = useState<File[]>([]);
+const [mandataireCV, setMandataireCV] = useState<File | null>(null);
+
+const [mandataireDocuments, setMandataireDocuments] = useState<File[]>([]);
+const [additionalData, setAdditionalData] = useState({
+  companyName: "",
+  professionalStatus: "",
+  phone: "",
+  address: "",
+  experience: "",
+  skills: "",
+  interventionArea: "",
+  services: "",
+  availability: "",
+});
   const emailIsValid=EMAIL_PATTERN.test(emailValue.trim());
   useEffect(()=>{
     if((mode!=="register"&&mode!=="admin-register")||!emailValue.trim()){setEmailAvailability("idle");return}
@@ -1701,7 +1719,282 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
     {(mode==="register"||mode==="admin-register")&&<label data-gui-copy="copy1250"><GuiCopy id="copy1250.0" /><input value={displayName} onChange={e=>setDisplayName(e.target.value)} autoComplete="name"/></label>}
     {mode!=="reset"&&<label>{mode==="login"||mode==="forgot"?"Identifiant Eurêka ou adresse e-mail":"Adresse e-mail personnelle"}<input type={mode==="register"||mode==="admin-register"?"email":"text"} value={emailValue} onChange={e=>setEmailValue(e.target.value)} autoComplete="email"/></label>}
     {(mode==="login"||mode==="register"||mode==="admin-register")&&<label data-gui-copy="copy1251"><GuiCopy id="copy1251.0" /><input type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete={mode==="login"?"current-password":"new-password"}/><small data-gui-copy="copy0185"><GuiCopy id="copy0185.0" /></small></label>}
-    {mode==="register"&&<><label data-gui-copy="copy1252"><GuiCopy id="copy1252.0" /><select value={requestedRole} onChange={e=>setRequestedRole(e.target.value as "freelance"|"mandataire")}><option value="freelance">Freelance</option><option value="mandataire">Mandataire</option></select></label><label data-gui-copy="copy1253"><GuiCopy id="copy1253.0" /><select value={tradeId} onChange={e=>setTradeId(e.target.value)}>{publicTrades.map(trade=><option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><label data-gui-copy="copy1254"><GuiCopy id="copy1254.0" /><textarea value={message} onChange={e=>setMessage(e.target.value)} placeholder="Présentez brièvement votre demande."/></label><label data-gui-copy="copy1255"><GuiCopy id="copy1255.0" /><input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)}/><small>{file?.name||"Aucun fichier sélectionné"}</small></label></>}
+<label>
+  Type de compte
+  <select
+    value={requestedRole}
+    onChange={(e) =>
+      setRequestedRole(e.target.value as "freelance" | "mandataire")
+    }
+  >
+    <option value="freelance">Freelance</option>
+    <option value="mandataire">Mandataire</option>
+  </select>
+</label>
+
+<label>
+  Métier
+  <select
+    value={tradeId}
+    onChange={(e) => setTradeId(e.target.value)}
+  >
+    {publicTrades.map((trade) => (
+      <option key={trade.id} value={trade.id}>
+        {trade.name}
+      </option>
+    ))}
+  </select>
+</label>
+
+{mode === "register" && (
+<div className="additional-data-section">
+  <button
+    type="button"
+    className="login-membership"
+    onClick={() => setShowAdditionalData(!showAdditionalData)}
+    aria-expanded={showAdditionalData}
+  >
+    {showAdditionalData
+      ? "Masquer les données complémentaires"
+      : "Données complémentaires"}
+  </button>
+
+{mode === "register" && showAdditionalData && (
+    <div className="additional-data-form">
+      <h3>
+        {requestedRole === "freelance"
+          ? "Informations complémentaires Freelance"
+          : "Informations complémentaires Mandataire"}
+      </h3>
+
+      <p>
+       <label>
+  Téléphone professionnel
+  <input
+    type="tel"
+    value={additionalData.phone}
+    onChange={(e) =>
+      setAdditionalData({
+        ...additionalData,
+        phone: e.target.value,
+      })
+    }
+  />
+</label>
+
+<label>
+  Entreprise ou nom commercial
+  <input
+    type="text"
+    value={additionalData.companyName}
+    onChange={(e) =>
+      setAdditionalData({
+        ...additionalData,
+        companyName: e.target.value,
+      })
+    }
+  />
+</label>
+
+<label>
+  Statut professionnel
+  <input
+    type="text"
+    value={additionalData.professionalStatus}
+    onChange={(e) =>
+      setAdditionalData({
+        ...additionalData,
+        professionalStatus: e.target.value,
+      })
+    }
+  />
+</label>
+<label>
+  Adresse professionnelle
+  <input
+    type="text"
+    value={additionalData.address}
+    onChange={(e) =>
+      setAdditionalData({
+        ...additionalData,
+        address: e.target.value,
+      })
+    }
+  />
+</label>
+
+<label>
+  Expérience professionnelle
+  <textarea
+    value={additionalData.experience}
+    onChange={(e) =>
+      setAdditionalData({
+        ...additionalData,
+        experience: e.target.value,
+      })
+    }
+    placeholder="Présentez votre expérience professionnelle."
+  />
+</label>
+{requestedRole === "freelance" && (
+  <>
+    <label>
+      Compétences professionnelles
+      <textarea
+        value={additionalData.skills}
+        onChange={(e) =>
+          setAdditionalData({
+            ...additionalData,
+            skills: e.target.value,
+          })
+        }
+        placeholder="Ex. : SQL, PostgreSQL, administration de bases de données..."
+      />
+    </label>
+
+    <label>
+      Prestations proposées
+      <textarea
+        value={additionalData.services}
+        onChange={(e) =>
+          setAdditionalData({
+            ...additionalData,
+            services: e.target.value,
+          })
+        }
+        placeholder="Décrivez les prestations que vous proposez."
+      />
+    </label>
+
+   <label>
+  Disponibilités
+  <input
+    type="text"
+    value={additionalData.availability}
+    onChange={(e) =>
+      setAdditionalData({
+        ...additionalData,
+        availability: e.target.value,
+      })
+    }
+    placeholder="Ex. : Immédiate, temps partiel, selon les missions..."
+  />
+</label>
+
+<label>
+  CV professionnel (obligatoire)
+  <input
+    type="file"
+    accept=".pdf,.doc,.docx"
+    onChange={(e) =>
+      setFreelanceCV(e.target.files?.[0] || null)
+    }
+  />
+  <small>
+    {freelanceCV?.name || "Aucun CV sélectionné"}
+  </small>
+</label>
+
+<label>
+  Diplômes ou certifications (obligatoires)
+  <input
+    type="file"
+    accept=".pdf,.jpg,.jpeg,.png"
+    multiple
+    onChange={(e) =>
+      setFreelanceDiplomas(Array.from(e.target.files || []))
+    }
+  />
+  <small>
+    {freelanceDiplomas.length > 0
+      ? `${freelanceDiplomas.length} document(s) sélectionné(s)`
+      : "Aucun diplôme sélectionné"}
+  </small>
+</label>
+  </>
+)}
+{requestedRole === "mandataire" && (
+  <>
+    <label>
+      Activité professionnelle
+      <textarea
+        value={additionalData.services}
+        onChange={(e) =>
+          setAdditionalData({
+            ...additionalData,
+            services: e.target.value,
+          })
+        }
+        placeholder="Décrivez votre activité professionnelle."
+      />
+    </label>
+
+    <label>
+      Compétences commerciales
+      <textarea
+        value={additionalData.skills}
+        onChange={(e) =>
+          setAdditionalData({
+            ...additionalData,
+            skills: e.target.value,
+          })
+        }
+        placeholder="Prospection, négociation, gestion de clientèle..."
+      />
+    </label>
+
+    <label>
+      Zone géographique d'intervention
+      <input
+        type="text"
+        value={additionalData.interventionArea}
+        onChange={(e) =>
+          setAdditionalData({
+            ...additionalData,
+            interventionArea: e.target.value,
+          })
+        }
+        placeholder="Ex. : Paris, Île-de-France, France entière..."
+      />
+    </label>
+
+    <label>
+      CV professionnel (facultatif)
+      <input
+        type="file"
+        accept=".pdf,.doc,.docx"
+        onChange={(e) =>
+          setMandataireCV(e.target.files?.[0] || null)
+        }
+      />
+      <small>
+        {mandataireCV?.name || "Aucun CV sélectionné"}
+      </small>
+    </label>
+
+    <label>
+      Justificatifs professionnels (facultatifs)
+      <input
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png"
+        multiple
+        onChange={(e) =>
+          setMandataireDocuments(Array.from(e.target.files || []))
+        }
+      />
+      <small>
+        {mandataireDocuments.length > 0
+          ? `${mandataireDocuments.length} document(s) sélectionné(s)`
+          : "Aucun justificatif sélectionné"}
+      </small>
+    </label>
+  </>
+)}
+      </p>
+    </div>
+  )}
+</div>
+)}
     {mode==="admin-register"&&<label data-gui-copy="copy1256"><GuiCopy id="copy1256.0" /><input type="password" value={invitationCode} onChange={e=>setInvitationCode(e.target.value)} autoComplete="off"/><small data-gui-copy="copy0186"><GuiCopy id="copy0186.0" /></small></label>}
     {mode==="reset"&&<label data-gui-copy="copy1257"><GuiCopy id="copy1257.0" /><input type="password" value={newPassword} onChange={e=>setNewPassword(e.target.value)} autoComplete="new-password"/><small>{isInviteActivation?"Choisissez un mot de passe pour votre compte. ":""}10 caractères minimum, dont un chiffre.</small></label>}
     {feedback&&<p className="auth-feedback">{feedback}</p>}

@@ -19,6 +19,15 @@ const jsonHeaders = { "content-type": "application/json; charset=utf-8", "cache-
 const allowedProjectAreas = new Set(["cahier_des_charges","mission","documents","suivi"]);
 const allowedExtensions = new Set(["doc","docx","xls","xlsx","pdf","one","onepkg","step","stp","ipt","iam","dwg","dxf","zip"]);
 const maxUploadBytes = 20 * 1024 * 1024;
+// Documents d'inscription professionnelle
+const maxRegistrationUploadBytes = 10 * 1024 * 1024;
+
+const registrationDocumentExtensions = {
+  cv: new Set(["pdf", "docx"]),
+  diploma: new Set(["pdf", "jpg", "jpeg", "png"]),
+  professional_proof: new Set(["pdf", "jpg", "jpeg", "png"]),
+  additional_document: new Set(["pdf", "docx", "jpg", "jpeg", "png"]),
+};
 // Cloudflare Workers currently caps WebCrypto PBKDF2 at 100,000 iterations.
 // Keep this value centralized so registration and password changes stay compatible.
 const passwordIterations = 100_000;
