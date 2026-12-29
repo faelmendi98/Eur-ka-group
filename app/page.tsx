@@ -11,6 +11,8 @@ import { GuiCopy, GuiCopyProvider } from "./gui-copy";
 import { isApplicationEntry } from "./site-entry";
 import DocumentPreview from "./document-preview";
 import CommissionSettings from "./commission-settings";
+import Calendar from "./calendar";
+import { collectCalendarEvents } from "./calendar-events";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type EmailAvailability = "idle" | "checking" | "available" | "taken" | "invalid";
@@ -6779,6 +6781,9 @@ export default function Home() {
 
 function Application() {
   const [currentUser, setCurrentUser] = useState<PlatformUser | null>(null);
+  const [calendarLoading,setCalendarLoading]=useState(false);
+  const [calendarError,setCalendarError]=useState(false);
+  const sessionSummaryRef=useRef<any>(null);
   const [accessStatus,setAccessStatus]=useState<"loading"|"anonymous"|"no-access"|"ready"|"error">("loading");
   const [localDevelopment,setLocalDevelopment]=useState(false);
   const [localHost,setLocalHost]=useState(false);
@@ -7018,11 +7023,13 @@ function Application() {
       const summaryTrade=currentSummary.trades?.find((trade:any)=>trade.id===summaryMembership?.trade_id);
       const summaryUser:PlatformUser|undefined=currentSummary.currentUser.globalAdmin?{id:currentSummary.currentUser.id,email:currentSummary.currentUser.email,eurekaEmail:currentSummary.currentUser.eurekaEmail,name:currentSummary.currentUser.name,role:"Admin Eurêka",tradeId:"all-trades",tradeName:"Tous les métiers"}:summaryMembership?{id:currentSummary.currentUser.id,membershipId:summaryMembership.id,email:currentSummary.currentUser.email,eurekaEmail:currentSummary.currentUser.eurekaEmail,name:currentSummary.currentUser.name,role:roleLabels[summaryMembership.role]||"Freelance",tradeId:summaryMembership.trade_id,tradeName:summaryTrade?.name||"Métier",projectClass:summaryMembership.project_class||undefined,credits:summaryMembership.credits,note:summaryMembership.rating}:undefined;
       if(!summaryUser){const ownRequest=currentSummary.membershipRequests?.[0];const adminPending=currentSummary.pendingAdminInvitation;setPendingInfo(adminPending?{kind:"admin",label:adminPending.role==="admin_eureka"?"Admin global":"Admin métier · "+(adminPending.trade_name||"")}:ownRequest?{kind:"membership",label:`${roleLabels[ownRequest.requested_role]} · ${ownRequest.trade_name}`} : undefined);setCurrentUser(null);setAccessStatus("no-access");return}
+      sessionSummaryRef.current=currentSummary;
       setPendingInfo(undefined);setCurrentUser(summaryUser);setFreelancer({name:summaryUser.name,projectClass:summaryUser.projectClass||"D",credits:summaryUser.credits||0,note:summaryUser.note||0});setAccessStatus("ready");sessionReady=true;
+      setCalendarLoading(true);setCalendarError(false);
       void (async()=>{
         try{
       const response=await fetch("/api/v1/session/details",{cache:"no-store"});
-      if(response.status===401){setCurrentUser(null);setPendingInfo(undefined);setAccessStatus("anonymous");return}
+      if(response.status===401){setCurrentUser(null);setPendingInfo(undefined);setAccessStatus("anonymous");setCalendarLoading(false);return}
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Session indisponible");
       setIdentity({name:data.currentUser.name,email:data.currentUser.email});
       const mappedUsers:PlatformUser[]=(data.users||[]).map((user:any)=>({id:user.id,membershipId:user.membership_id||undefined,membershipStatus:user.membership_status||undefined,suspendedUntil:user.suspended_until||undefined,email:user.email,eurekaEmail:user.eureka_email||undefined,name:user.display_name,role:roleLabels[user.role]||"Freelance",tradeId:user.trade_id,tradeName:user.trade_name,status:user.status,hasPendingMembershipRequest:user.has_pending_membership_request===1,projectClass:user.project_class||undefined,credits:user.credits??undefined,reservedCredits:user.reserved_credits??undefined,note:user.rating??undefined}));
@@ -7078,8 +7085,8 @@ function Application() {
       setAcceptedProjects(mappedProjects);setApplications((data.applications||[]).filter((application:any)=>application.status==="submitted").map((application:any)=>({id:application.id,projectId:application.mission_id,freelancerId:application.user_id,tradeId:application.trade_id})));
       setMembershipRequests((data.membershipRequests||[]).map((request:any)=>{const document=docFor("membership_request_id",request.id);return{id:request.id,name:request.display_name,requestedRole:roleLabels[request.requested_role] as "Freelance"|"Mandataire",tradeId:request.trade_id,tradeName:request.trade_name,document:{id:document?.id||"",name:"Document d’adhésion",description:"Pièce transmise",fileName:document?.original_name||"Document non joint",url:document?.download_url||"#"}}}));
       const mapFolders=(audience:"freelance"|"mandataire"):(SharedFolder[])=>(data.shareFolders||[]).filter((folder:any)=>folder.audience===audience).map((folder:any)=>({id:folder.id,name:folder.name,documents:(data.shareDocuments||[]).filter((doc:any)=>doc.share_folder_id===folder.id).map((doc:any)=>({id:doc.id,name:doc.original_name.replace(/\.[^.]+$/,"")||doc.original_name,description:"Document publié par l’Admin Métier",fileName:doc.original_name,url:doc.download_url}))}));
-      setFreelanceFolders(mapFolders("freelance"));setMandataireFolders(mapFolders("mandataire"));setAccessStatus("ready");
-        }catch(error){setActionMessage("Connexion établie. Le chargement de vos données détaillées continue.")}
+      setFreelanceFolders(mapFolders("freelance"));setMandataireFolders(mapFolders("mandataire"));setAccessStatus("ready");setCalendarLoading(false);
+        }catch(error){setCalendarLoading(false);setCalendarError(true);setActionMessage("Connexion établie. Le chargement de vos données détaillées a échoué.")}
       })();
       return;
     }catch(error){if(sessionReady){setActionMessage("Connexion établie. Le chargement de vos données détaillées continue.");return}setCurrentUser(null);setAccessStatus("error");setActionMessage(error instanceof Error?error.message:"Impossible de charger la plateforme.")}
@@ -7608,11 +7615,13 @@ function Application() {
   if(canUseLocalEditor){
     const simulatedProjects=localDemoGlobalProjects.map(project=>{
       const participants=project.participants.map(person=>person.userId===localDemoGlobalAdminId?{...person,userId:currentUser!.id,name:currentUser!.name}:person);
-      return {...project,createdBy:project.createdBy===localDemoGlobalAdminId?currentUser!.id:project.createdBy,creatorName:project.createdBy===localDemoGlobalAdminId?currentUser!.name:project.creatorName,participants,myStatus:participants.find(person=>person.userId===localPreviewUserId)?.status||null};
+      const sessions=project.sessions?.map(session=>({...session,participantIds:session.participantIds.map(id=>id===localDemoGlobalAdminId?currentUser.id:id)}));
+      return {...project,sessions,createdBy:project.createdBy===localDemoGlobalAdminId?currentUser.id:project.createdBy,creatorName:project.createdBy===localDemoGlobalAdminId?currentUser.name:project.creatorName,participants,myStatus:participants.find(person=>person.userId===localPreviewUserId)?.status||null};
     });
     const projectsWithLocalSessions=globalProjects.filter(project=>!project.id.startsWith("SIM-GLOBAL-")).map(project=>({...project,sessions:[...(project.sessions||[]),...(localEditorSessionOverrides[project.id]||[])]}));
     shared.globalProjects=[...projectsWithLocalSessions, ...simulatedProjects];
   }
+  const calendarData=collectCalendarEvents(shared.globalProjects,viewedUser.id,shared.milestones,shared.acceptedProjects);
   const visibleNotifications=notifications;
   const openNotification=async(item:typeof notifications[number])=>{
     if(!item.read_at){
@@ -7684,6 +7693,7 @@ function Application() {
         <div className="sidebar-bottom"><LegalLinks/></div>
       </aside>
       <section className="content">
+        <Calendar events={calendarData.events} invalidDates={calendarData.invalidDates} loading={calendarLoading} error={calendarError} onRefresh={()=>void loadSession(sessionSummaryRef.current)} onOpenProject={projectId=>{setRequestedGlobalProjectId(projectId);setActive("Projets")}} />
         <div className="content-account-slot">
           <button className="account-trigger" onClick={() => setAccountOpen((open) => !open)} aria-expanded={accountOpen}>
             <i>{viewedUser.name.split(" ").map(part=>part[0]).join("").slice(0,2)}</i>

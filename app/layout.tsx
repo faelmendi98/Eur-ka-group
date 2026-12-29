@@ -20,6 +20,7 @@ import "./admin-mvp.css";
 import "./readability.css";
 import "./global-typography.css";
 import "./landing.css";
+import "./calendar.css";
 
 export const metadata: Metadata = {
   title: "Eurêka Group — MVP Documents",
