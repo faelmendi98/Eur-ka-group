@@ -1686,123 +1686,123 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
     availability: "",
   });
   const [registrationDrafts, setRegistrationDrafts] = useState<
-  Array<{
-    id: string;
-    trade_id: string;
-    requested_role: "freelance" | "mandataire";
-    status: string;
-    company_name?: string;
-    professional_status?: string;
-    phone?: string;
-    professional_address?: string;
-    experience?: string;
-    skills?: string;
-    services?: string;
-    availability?: string;
-    intervention_area?: string;
-  }>
->([]);
+    Array<{
+      id: string;
+      trade_id: string;
+      requested_role: "freelance" | "mandataire";
+      status: string;
+      company_name?: string;
+      professional_status?: string;
+      phone?: string;
+      professional_address?: string;
+      experience?: string;
+      skills?: string;
+      services?: string;
+      availability?: string;
+      intervention_area?: string;
+    }>
+  >([]);
 
-const [selectedRegistrationId, setSelectedRegistrationId] =
-  useState<string | null>(null);
-const [registrationDocuments, setRegistrationDocuments] = useState<
-  Array<{
-    id: string;
-    document_type: string;
-    file_name: string;
-    mime_type: string;
-    size_bytes: number;
-    uploaded_at: string;
-  }>
->([]);
-useEffect(() => {
-  if (!selectedRegistrationId || status !== "no-access") {
-    setRegistrationDocuments([]);
-    return;
-  }
-
-  let cancelled = false;
-
-  const loadRegistrationDocuments = async () => {
-    try {
-      const response = await fetch(
-        `/api/v1/registration-documents?registrationRequestId=${encodeURIComponent(
-          selectedRegistrationId
-        )}`,
-        {
-          method: "GET",
-          credentials: "same-origin"
-        }
-      );
-
-      if (!response.ok) {
-        if (!cancelled) setRegistrationDocuments([]);
-        return;
-      }
-
-      const result = await response.json();
-
-      if (!cancelled) {
-        setRegistrationDocuments(
-          Array.isArray(result.documents)
-            ? result.documents
-            : []
-        );
-      }
-    } catch {
-      if (!cancelled) {
-        setRegistrationDocuments([]);
-      }
+  const [selectedRegistrationId, setSelectedRegistrationId] =
+    useState<string | null>(null);
+  const [registrationDocuments, setRegistrationDocuments] = useState<
+    Array<{
+      id: string;
+      document_type: string;
+      file_name: string;
+      mime_type: string;
+      size_bytes: number;
+      uploaded_at: string;
+    }>
+  >([]);
+  useEffect(() => {
+    if (!selectedRegistrationId || status !== "no-access") {
+      setRegistrationDocuments([]);
+      return;
     }
-  };
 
-  void loadRegistrationDocuments();
+    let cancelled = false;
 
-  return () => {
-    cancelled = true;
-  };
-}, [selectedRegistrationId, status]);
+    const loadRegistrationDocuments = async () => {
+      try {
+        const response = await fetch(
+          `/api/v1/registration-documents?registrationRequestId=${encodeURIComponent(
+            selectedRegistrationId
+          )}`,
+          {
+            method: "GET",
+            credentials: "same-origin"
+          }
+        );
 
-useEffect(() => {
-  if (status !== "no-access") return;
-
-  let cancelled = false;
-
-  const loadRegistrationDrafts = async () => {
-    try {
-      const response = await fetch(
-        "/api/v1/registration-requests",
-        {
-          method: "GET",
-          credentials: "same-origin"
+        if (!response.ok) {
+          if (!cancelled) setRegistrationDocuments([]);
+          return;
         }
-      );
 
-      if (!response.ok) return;
+        const result = await response.json();
 
-      const result = await response.json();
+        if (!cancelled) {
+          setRegistrationDocuments(
+            Array.isArray(result.documents)
+              ? result.documents
+              : []
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setRegistrationDocuments([]);
+        }
+      }
+    };
 
-      if (!cancelled) {
-        setRegistrationDrafts(
-          Array.isArray(result.registrations)
-            ? result.registrations.filter(
+    void loadRegistrationDocuments();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRegistrationId, status]);
+
+  useEffect(() => {
+    if (status !== "no-access") return;
+
+    let cancelled = false;
+
+    const loadRegistrationDrafts = async () => {
+      try {
+        const response = await fetch(
+          "/api/v1/registration-requests",
+          {
+            method: "GET",
+            credentials: "same-origin"
+          }
+        );
+
+        if (!response.ok) return;
+
+        const result = await response.json();
+
+        if (!cancelled) {
+          setRegistrationDrafts(
+            Array.isArray(result.registrations)
+              ? result.registrations.filter(
                 (registration: { status: string }) =>
                   registration.status === "draft"
               )
-            : []
-        );
+              : []
+          );
+        }
+      } catch {
+        // Le chargement des brouillons ne doit pas bloquer la connexion.
       }
-    } catch {
-      // Le chargement des brouillons ne doit pas bloquer la connexion.
-    }
-  };
+    };
 
-  void loadRegistrationDrafts();
+    void loadRegistrationDrafts();
 
-  return () => {
-    cancelled = true;
-  };
-}, [status]);
+    return () => {
+      cancelled = true;
+    };
+  }, [status]);
 
   const emailIsValid = EMAIL_PATTERN.test(emailValue.trim());
   useEffect(() => {
@@ -1863,95 +1863,95 @@ useEffect(() => {
       );
 
       const registrationResult = await registrationResponse
-  .json()
-  .catch(() => ({}));
+        .json()
+        .catch(() => ({}));
 
-if (!registrationResponse.ok) {
-  setSending(false);
-  setFeedback(
-    registrationResult.error ||
-      "Compte créé, mais le dossier d'inscription n'a pas pu être enregistré."
-  );
-  return;
-}
+      if (!registrationResponse.ok) {
+        setSending(false);
+        setFeedback(
+          registrationResult.error ||
+          "Compte créé, mais le dossier d'inscription n'a pas pu être enregistré."
+        );
+        return;
+      }
 
-const registrationId = registrationResult.id;
+      const registrationId = registrationResult.id;
 
-if (!registrationId) {
-  setSending(false);
-  setFeedback(
-    "Le dossier a été créé, mais son identifiant est introuvable."
-  );
-  return;
-}
-const uploadRegistrationFile = async (
-  file: File,
-  documentType: string
-) => {
-  const form = new FormData();
+      if (!registrationId) {
+        setSending(false);
+        setFeedback(
+          "Le dossier a été créé, mais son identifiant est introuvable."
+        );
+        return;
+      }
+      const uploadRegistrationFile = async (
+        file: File,
+        documentType: string
+      ) => {
+        const form = new FormData();
 
-  form.set("registrationRequestId", registrationId);
-  form.set("documentType", documentType);
-  form.set("file", file);
+        form.set("registrationRequestId", registrationId);
+        form.set("documentType", documentType);
+        form.set("file", file);
 
-  const response = await fetch(
-    "/api/v1/registration-documents",
-    {
-      method: "POST",
-      credentials: "same-origin",
-      body: form
-    }
-  );
+        const response = await fetch(
+          "/api/v1/registration-documents",
+          {
+            method: "POST",
+            credentials: "same-origin",
+            body: form
+          }
+        );
 
-  const result = await response.json().catch(() => ({}));
+        const result = await response.json().catch(() => ({}));
 
-  if (!response.ok) {
-    throw new Error(
-      result.error || "Impossible d'envoyer le document."
-    );
-  }
+        if (!response.ok) {
+          throw new Error(
+            result.error || "Impossible d'envoyer le document."
+          );
+        }
 
-  return result;
-};
+        return result;
+      };
 
-try {
-  if (requestedRole === "freelance") {
-    if (!freelanceCV || freelanceDiplomas.length === 0) {
-      setSending(false);
-      setFeedback(
-        "Le CV et au moins un diplôme sont obligatoires pour un Freelance."
-      );
-      return;
-    }
+      try {
+        if (requestedRole === "freelance") {
+          if (!freelanceCV || freelanceDiplomas.length === 0) {
+            setSending(false);
+            setFeedback(
+              "Le CV et au moins un diplôme sont obligatoires pour un Freelance."
+            );
+            return;
+          }
 
-    await uploadRegistrationFile(freelanceCV, "cv");
+          await uploadRegistrationFile(freelanceCV, "cv");
 
-    for (const diploma of freelanceDiplomas) {
-      await uploadRegistrationFile(diploma, "diploma");
-    }
-  }
+          for (const diploma of freelanceDiplomas) {
+            await uploadRegistrationFile(diploma, "diploma");
+          }
+        }
 
-  if (requestedRole === "mandataire") {
-    if (mandataireCV) {
-      await uploadRegistrationFile(mandataireCV, "cv");
-    }
+        if (requestedRole === "mandataire") {
+          if (mandataireCV) {
+            await uploadRegistrationFile(mandataireCV, "cv");
+          }
 
-    for (const document of mandataireDocuments) {
-      await uploadRegistrationFile(
-        document,
-        "professional_proof"
-      );
-    }
-  }
-} catch (error) {
-  setSending(false);
-  setFeedback(
-    error instanceof Error
-      ? error.message
-      : "Erreur lors de l'envoi des documents."
-  );
-  return;
-}
+          for (const document of mandataireDocuments) {
+            await uploadRegistrationFile(
+              document,
+              "professional_proof"
+            );
+          }
+        }
+      } catch (error) {
+        setSending(false);
+        setFeedback(
+          error instanceof Error
+            ? error.message
+            : "Erreur lors de l'envoi des documents."
+        );
+        return;
+      }
       setSending(false);
       setFeedback("Compte et dossier d'inscription créés avec succès.");
       setPassword("");
@@ -1963,66 +1963,66 @@ try {
     await onRefresh(result.session); setSending(false);
   };
   const saveRegistrationDraft = async () => {
-  if (!selectedRegistrationId) {
-    setFeedback("Aucun brouillon sélectionné.");
-    return;
-  }
-
-  setSending(true);
-  setFeedback("");
-
-  try {
-    const response = await fetch(
-      "/api/v1/registration-requests",
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json"
-        },
-        credentials: "same-origin",
-        body: JSON.stringify({
-          registrationId: selectedRegistrationId,
-          tradeId,
-          role: requestedRole,
-
-          companyName: additionalData.companyName,
-          professionalStatus: additionalData.professionalStatus,
-          phone: additionalData.phone,
-          address: additionalData.address,
-          experience: additionalData.experience,
-          skills: additionalData.skills,
-          services: additionalData.services,
-          availability:
-            requestedRole === "freelance"
-              ? additionalData.availability
-              : "",
-          interventionArea:
-            requestedRole === "mandataire"
-              ? additionalData.interventionArea
-              : ""
-        })
-      }
-    );
-
-    const result = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(
-        result.error || "Impossible d'enregistrer le brouillon."
-      );
+    if (!selectedRegistrationId) {
+      setFeedback("Aucun brouillon sélectionné.");
+      return;
     }
 
-    setFeedback("Votre brouillon a été enregistré avec succès.");
-  } catch (error) {
-    setFeedback(
-      error instanceof Error
-        ? error.message
-        : "Erreur lors de l'enregistrement."
-    );
-  } finally {
-    setSending(false);
-  }
-};
+    setSending(true);
+    setFeedback("");
+
+    try {
+      const response = await fetch(
+        "/api/v1/registration-requests",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json"
+          },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            registrationId: selectedRegistrationId,
+            tradeId,
+            role: requestedRole,
+
+            companyName: additionalData.companyName,
+            professionalStatus: additionalData.professionalStatus,
+            phone: additionalData.phone,
+            address: additionalData.address,
+            experience: additionalData.experience,
+            skills: additionalData.skills,
+            services: additionalData.services,
+            availability:
+              requestedRole === "freelance"
+                ? additionalData.availability
+                : "",
+            interventionArea:
+              requestedRole === "mandataire"
+                ? additionalData.interventionArea
+                : ""
+          })
+        }
+      );
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Impossible d'enregistrer le brouillon."
+        );
+      }
+
+      setFeedback("Votre brouillon a été enregistré avec succès.");
+    } catch (error) {
+      setFeedback(
+        error instanceof Error
+          ? error.message
+          : "Erreur lors de l'enregistrement."
+      );
+    } finally {
+      setSending(false);
+    }
+  };
   const submit = async () => { setSending(true); setFeedback(""); if (await submitMembership()) { setFeedback("Votre demande a été transmise à l’Admin Métier."); setFile(null); onRefresh() } setSending(false) };
   if (status === "loading") return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0180"><GuiCopy id="copy0180.0" /></span><h1 data-gui-copy="copy0181"><GuiCopy id="copy0181.0" /></h1><p data-gui-copy="copy0182"><GuiCopy id="copy0182.0" /></p></section></main>;
   if (status === "anonymous") return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0183"><GuiCopy id="copy0183.0" /></span><h1 data-gui-copy="copy0184">{mode === "login" ? <GuiCopy id="copy0184.0" /> : mode === "register" ? <GuiCopy id="copy0184.1" /> : mode === "admin-register" ? <GuiCopy id="copy0184.2" /> : mode === "forgot" ? <GuiCopy id="copy0184.3" /> : isInviteActivation ? <GuiCopy id="copy0184.4" /> : <GuiCopy id="copy0184.5" />}</h1>
@@ -2132,93 +2132,93 @@ try {
                   }
                 />
               </label>
-{requestedRole === "freelance" && (
-  <>
-    <label>
-      Compétences professionnelles
-      <textarea
-        value={additionalData.skills}
-        onChange={(e) =>
-          setAdditionalData({
-            ...additionalData,
-            skills: e.target.value
-          })
-        }
-      />
-    </label>
+              {requestedRole === "freelance" && (
+                <>
+                  <label>
+                    Compétences professionnelles
+                    <textarea
+                      value={additionalData.skills}
+                      onChange={(e) =>
+                        setAdditionalData({
+                          ...additionalData,
+                          skills: e.target.value
+                        })
+                      }
+                    />
+                  </label>
 
-    <label>
-      Prestations proposées
-      <textarea
-        value={additionalData.services}
-        onChange={(e) =>
-          setAdditionalData({
-            ...additionalData,
-            services: e.target.value
-          })
-        }
-      />
-    </label>
+                  <label>
+                    Prestations proposées
+                    <textarea
+                      value={additionalData.services}
+                      onChange={(e) =>
+                        setAdditionalData({
+                          ...additionalData,
+                          services: e.target.value
+                        })
+                      }
+                    />
+                  </label>
 
-    <label>
-      Disponibilités
-      <input
-        type="text"
-        value={additionalData.availability}
-        onChange={(e) =>
-          setAdditionalData({
-            ...additionalData,
-            availability: e.target.value
-          })
-        }
-      />
-    </label>
-  </>
-)}
+                  <label>
+                    Disponibilités
+                    <input
+                      type="text"
+                      value={additionalData.availability}
+                      onChange={(e) =>
+                        setAdditionalData({
+                          ...additionalData,
+                          availability: e.target.value
+                        })
+                      }
+                    />
+                  </label>
+                </>
+              )}
 
-{requestedRole === "mandataire" && (
-  <>
-    <label>
-      Activité professionnelle
-      <textarea
-        value={additionalData.services}
-        onChange={(e) =>
-          setAdditionalData({
-            ...additionalData,
-            services: e.target.value
-          })
-        }
-      />
-    </label>
+              {requestedRole === "mandataire" && (
+                <>
+                  <label>
+                    Activité professionnelle
+                    <textarea
+                      value={additionalData.services}
+                      onChange={(e) =>
+                        setAdditionalData({
+                          ...additionalData,
+                          services: e.target.value
+                        })
+                      }
+                    />
+                  </label>
 
-    <label>
-      Compétences commerciales
-      <textarea
-        value={additionalData.skills}
-        onChange={(e) =>
-          setAdditionalData({
-            ...additionalData,
-            skills: e.target.value
-          })
-        }
-      />
-    </label>
+                  <label>
+                    Compétences commerciales
+                    <textarea
+                      value={additionalData.skills}
+                      onChange={(e) =>
+                        setAdditionalData({
+                          ...additionalData,
+                          skills: e.target.value
+                        })
+                      }
+                    />
+                  </label>
 
-    <label>
-      Zone géographique d'intervention
-      <input
-        type="text"
-        value={additionalData.interventionArea}
-        onChange={(e) =>
-          setAdditionalData({
-            ...additionalData,
-            interventionArea: e.target.value
-          })
-        }
-      />
-    </label>
-  </>
-)}
+                  <label>
+                    Zone géographique d'intervention
+                    <input
+                      type="text"
+                      value={additionalData.interventionArea}
+                      onChange={(e) =>
+                        setAdditionalData({
+                          ...additionalData,
+                          interventionArea: e.target.value
+                        })
+                      }
+                    />
+                  </label>
+                </>
+              )}
               <label>
                 Expérience professionnelle
                 <textarea
@@ -2403,178 +2403,178 @@ try {
   if (status === "error") return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0193"><GuiCopy id="copy0193.0" /></span><h1 data-gui-copy="copy0194"><GuiCopy id="copy0194.0" /></h1><p>{error || "Impossible de charger la plateforme."}</p><button data-gui-copy="copy0195" className="primary login-submit" onClick={onRefresh}><GuiCopy id="copy0195.0" /></button></section></main>;
   if (pendingInfo) return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0196"><GuiCopy id="copy0196.0" /></span><h1>Bonjour {identity?.name}</h1><p data-gui-copy="copy0197">{pendingInfo.kind === "admin" ? <GuiCopy id="copy0197.0" /> : <GuiCopy id="copy0197.1" />}</p><small>{pendingInfo.label}</small><button data-gui-copy="copy0198" className="login-membership" onClick={async () => { await fetch("/api/v1/auth/logout", { method: "POST" }); location.reload() }}><GuiCopy id="copy0198.0" /></button></section></main>;
   return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0199"><GuiCopy id="copy0199.0" /></span><h1>Bonjour {identity?.name}</h1>
-  {registrationDrafts.length > 0 && (
-  <div className="registration-drafts">
-    <h3>Mes inscriptions en cours</h3>
+    {registrationDrafts.length > 0 && (
+      <div className="registration-drafts">
+        <h3>Mes inscriptions en cours</h3>
 
-    {registrationDrafts.map((draft) => (
-      <div key={draft.id} className="registration-draft">
+        {registrationDrafts.map((draft) => (
+          <div key={draft.id} className="registration-draft">
+            <p>
+              <strong>Type de compte :</strong>{" "}
+              {draft.requested_role === "freelance"
+                ? "Freelance"
+                : "Mandataire"}
+            </p>
+
+            <p>
+              <strong>Métier :</strong>{" "}
+              {trades.find((trade) => trade.id === draft.trade_id)?.name ||
+                draft.trade_id}
+            </p>
+            <div className="additional-data-form">
+              <label>
+                Téléphone professionnel
+                <input
+                  type="tel"
+                  value={additionalData.phone}
+                  onChange={(e) =>
+                    setAdditionalData({
+                      ...additionalData,
+                      phone: e.target.value
+                    })
+                  }
+                />
+              </label>
+
+              <label>
+                Entreprise ou nom commercial
+                <input
+                  type="text"
+                  value={additionalData.companyName}
+                  onChange={(e) =>
+                    setAdditionalData({
+                      ...additionalData,
+                      companyName: e.target.value
+                    })
+                  }
+                />
+              </label>
+
+              <label>
+                Statut professionnel
+                <input
+                  type="text"
+                  value={additionalData.professionalStatus}
+                  onChange={(e) =>
+                    setAdditionalData({
+                      ...additionalData,
+                      professionalStatus: e.target.value
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Adresse professionnelle
+                <input
+                  type="text"
+                  value={additionalData.address}
+                  onChange={(e) =>
+                    setAdditionalData({
+                      ...additionalData,
+                      address: e.target.value
+                    })
+                  }
+                />
+              </label>
+
+              <label>
+                Expérience professionnelle
+                <textarea
+                  value={additionalData.experience}
+                  onChange={(e) =>
+                    setAdditionalData({
+                      ...additionalData,
+                      experience: e.target.value
+                    })
+                  }
+                  placeholder="Présentez votre expérience professionnelle."
+                />
+              </label>
+            </div>
+            <p>
+              <strong>Statut :</strong> Brouillon
+            </p>
+            <button
+              type="button"
+              className="login-membership"
+              onClick={() => {
+                setTradeId(draft.trade_id);
+                setRequestedRole(draft.requested_role);
+                setSelectedRegistrationId(draft.id);
+
+                setAdditionalData({
+                  companyName: draft.company_name || "",
+                  professionalStatus: draft.professional_status || "",
+                  phone: draft.phone || "",
+                  address: draft.professional_address || "",
+                  experience: draft.experience || "",
+                  skills: draft.skills || "",
+                  services: draft.services || "",
+                  availability: draft.availability || "",
+                  interventionArea: draft.intervention_area || ""
+                });
+
+                setShowAdditionalData(true);
+                setFeedback("Brouillon chargé. Vous pouvez compléter votre inscription.");
+              }}
+            >
+              Reprendre mon inscription
+            </button>
+
+          </div>
+        ))}
+      </div>
+    )}
+    {selectedRegistrationId && (
+      <div className="additional-data-section">
+        <h3>Reprendre mon inscription</h3>
+
+        <p>
+          Dossier sélectionné. Vous pouvez maintenant compléter
+          vos informations professionnelles.
+        </p>
+
         <p>
           <strong>Type de compte :</strong>{" "}
-          {draft.requested_role === "freelance"
-            ? "Freelance"
-            : "Mandataire"}
+          {requestedRole === "freelance" ? "Freelance" : "Mandataire"}
         </p>
 
         <p>
           <strong>Métier :</strong>{" "}
-          {trades.find((trade) => trade.id === draft.trade_id)?.name ||
-            draft.trade_id}
+          {trades.find((trade) => trade.id === tradeId)?.name || tradeId}
         </p>
-<div className="additional-data-form">
-  <label>
-    Téléphone professionnel
-    <input
-      type="tel"
-      value={additionalData.phone}
-      onChange={(e) =>
-        setAdditionalData({
-          ...additionalData,
-          phone: e.target.value
-        })
-      }
-    />
-  </label>
+        <div className="registration-documents">
+          <h3>Documents déjà déposés</h3>
 
-  <label>
-    Entreprise ou nom commercial
-    <input
-      type="text"
-      value={additionalData.companyName}
-      onChange={(e) =>
-        setAdditionalData({
-          ...additionalData,
-          companyName: e.target.value
-        })
-      }
-    />
-  </label>
-
-  <label>
-    Statut professionnel
-    <input
-      type="text"
-      value={additionalData.professionalStatus}
-      onChange={(e) =>
-        setAdditionalData({
-          ...additionalData,
-          professionalStatus: e.target.value
-        })
-      }
-    />
-  </label>
-  <label>
-  Adresse professionnelle
-  <input
-    type="text"
-    value={additionalData.address}
-    onChange={(e) =>
-      setAdditionalData({
-        ...additionalData,
-        address: e.target.value
-      })
-    }
-  />
-</label>
-
-<label>
-  Expérience professionnelle
-  <textarea
-    value={additionalData.experience}
-    onChange={(e) =>
-      setAdditionalData({
-        ...additionalData,
-        experience: e.target.value
-      })
-    }
-    placeholder="Présentez votre expérience professionnelle."
-  />
-</label>
-</div>
-        <p>
-          <strong>Statut :</strong> Brouillon
-        </p>
-       <button
-  type="button"
-  className="login-membership"
-  onClick={() => {
-    setTradeId(draft.trade_id);
-    setRequestedRole(draft.requested_role);
-    setSelectedRegistrationId(draft.id);
-
-    setAdditionalData({
-      companyName: draft.company_name || "",
-      professionalStatus: draft.professional_status || "",
-      phone: draft.phone || "",
-      address: draft.professional_address || "",
-      experience: draft.experience || "",
-      skills: draft.skills || "",
-      services: draft.services || "",
-      availability: draft.availability || "",
-      interventionArea: draft.intervention_area || ""
-    });
-
-    setShowAdditionalData(true);
-    setFeedback("Brouillon chargé. Vous pouvez compléter votre inscription.");
-  }}
->
-  Reprendre mon inscription
-</button>
-
+          {registrationDocuments.length === 0 ? (
+            <p>Aucun document enregistré pour ce dossier.</p>
+          ) : (
+            <ul>
+              {registrationDocuments.map((document) => (
+                <li key={document.id}>
+                  <strong>{document.file_name}</strong>
+                  {" "}
+                  ({document.document_type})
+                  {" "}
+                  - {(document.size_bytes / 1024 / 1024).toFixed(2)} Mo
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <button
+          type="button"
+          className="primary login-submit"
+          disabled={sending}
+          onClick={saveRegistrationDraft}
+        >
+          {sending
+            ? "Enregistrement en cours..."
+            : "Enregistrer mon brouillon"}
+        </button>
       </div>
-    ))}
-  </div>
-)}
-{selectedRegistrationId && (
-  <div className="additional-data-section">
-    <h3>Reprendre mon inscription</h3>
-
-    <p>
-      Dossier sélectionné. Vous pouvez maintenant compléter
-      vos informations professionnelles.
-    </p>
-
-    <p>
-      <strong>Type de compte :</strong>{" "}
-      {requestedRole === "freelance" ? "Freelance" : "Mandataire"}
-    </p>
-
-    <p>
-      <strong>Métier :</strong>{" "}
-      {trades.find((trade) => trade.id === tradeId)?.name || tradeId}
-    </p>
-    <div className="registration-documents">
-  <h3>Documents déjà déposés</h3>
-
-  {registrationDocuments.length === 0 ? (
-    <p>Aucun document enregistré pour ce dossier.</p>
-  ) : (
-    <ul>
-      {registrationDocuments.map((document) => (
-        <li key={document.id}>
-          <strong>{document.file_name}</strong>
-          {" "}
-          ({document.document_type})
-          {" "}
-          - {(document.size_bytes / 1024 / 1024).toFixed(2)} Mo
-        </li>
-      ))}
-    </ul>
-  )}
-</div>
-    <button
-  type="button"
-  className="primary login-submit"
-  disabled={sending}
-  onClick={saveRegistrationDraft}
->
-  {sending
-    ? "Enregistrement en cours..."
-    : "Enregistrer mon brouillon"}
-</button>
-  </div>
-)}
-  <p data-gui-copy="copy0200"><GuiCopy id="copy0200.0" /></p><label data-gui-copy="copy1258"><GuiCopy id="copy1258.0" /><select value={tradeId} onChange={e => setTradeId(e.target.value)}>{trades.map(trade => <option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><label data-gui-copy="copy1259"><GuiCopy id="copy1259.0" /><select value={requestedRole} onChange={e => setRequestedRole(e.target.value as "freelance" | "mandataire")}><option value="freelance">Freelance</option><option value="mandataire">Mandataire</option></select></label><label data-gui-copy="copy1260"><GuiCopy id="copy1260.0" /><textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Présentez brièvement votre demande." /></label><label data-gui-copy="copy1261"><GuiCopy id="copy1261.0" /><input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e => setFile(e.target.files?.[0] || null)} /><small>{file?.name || "Aucun fichier sélectionné"}</small></label>{feedback && <p>{feedback}</p>}<button data-gui-copy="copy0201" className="primary login-submit" disabled={sending || !tradeId || !file} onClick={submit}>{sending ? <GuiCopy id="copy0201.0" /> : <GuiCopy id="copy0201.1" />}</button><button data-gui-copy="copy0202" className="login-membership" onClick={async () => { await fetch("/api/v1/auth/logout", { method: "POST" }); location.reload() }}><GuiCopy id="copy0202.0" /></button></section></main>;
+    )}
+    <p data-gui-copy="copy0200"><GuiCopy id="copy0200.0" /></p><label data-gui-copy="copy1258"><GuiCopy id="copy1258.0" /><select value={tradeId} onChange={e => setTradeId(e.target.value)}>{trades.map(trade => <option key={trade.id} value={trade.id}>{trade.name}</option>)}</select></label><label data-gui-copy="copy1259"><GuiCopy id="copy1259.0" /><select value={requestedRole} onChange={e => setRequestedRole(e.target.value as "freelance" | "mandataire")}><option value="freelance">Freelance</option><option value="mandataire">Mandataire</option></select></label><label data-gui-copy="copy1260"><GuiCopy id="copy1260.0" /><textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Présentez brièvement votre demande." /></label><label data-gui-copy="copy1261"><GuiCopy id="copy1261.0" /><input type="file" accept=".doc,.docx,.xls,.xlsx,.pdf" onChange={e => setFile(e.target.files?.[0] || null)} /><small>{file?.name || "Aucun fichier sélectionné"}</small></label>{feedback && <p>{feedback}</p>}<button data-gui-copy="copy0201" className="primary login-submit" disabled={sending || !tradeId || !file} onClick={submit}>{sending ? <GuiCopy id="copy0201.0" /> : <GuiCopy id="copy0201.1" />}</button><button data-gui-copy="copy0202" className="login-membership" onClick={async () => { await fetch("/api/v1/auth/logout", { method: "POST" }); location.reload() }}><GuiCopy id="copy0202.0" /></button></section></main>;
 }
 
 function GlobalProjectsBoard({ shared, requestedProjectId, onConsumeRequestedProject }: { shared: MvpSharedProps; requestedProjectId?: string | null; onConsumeRequestedProject?: () => void }) {

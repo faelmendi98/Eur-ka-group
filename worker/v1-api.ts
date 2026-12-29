@@ -611,9 +611,9 @@ async function handleRegistrationDocuments(
     documents: documents.results
   });
 }
-  request: Request,
+request: Request,
   env: V1Env,
-  auth: Auth
+    auth: Auth
 ) {
   if (request.method !== "POST") {
     return fail("Méthode non autorisée.", 405);
@@ -756,10 +756,10 @@ async function handleRegistrationRequests(
 
     const tradeId = cleanText(input.tradeId, 80);
     const requestedRole = cleanText(input.role, 30);
-const selectedRegistrationId = cleanText(
-  input.registrationId,
-  100
-);
+    const selectedRegistrationId = cleanText(
+      input.registrationId,
+      100
+    );
     if (!["freelance", "mandataire"].includes(requestedRole)) {
       return fail("Type de compte invalide.", 400);
     }
@@ -805,15 +805,15 @@ const selectedRegistrationId = cleanText(
 
     if (existing) {
       if (
-  selectedRegistrationId &&
-  existing.id !== selectedRegistrationId
-) {
-  return fail(
-    "Le dossier sélectionné ne correspond pas à l'inscription.",
-    409,
-    "registration_mismatch"
-  );
-}
+        selectedRegistrationId &&
+        existing.id !== selectedRegistrationId
+      ) {
+        return fail(
+          "Le dossier sélectionné ne correspond pas à l'inscription.",
+          409,
+          "registration_mismatch"
+        );
+      }
       // Ne modifier que les brouillons
       if (existing.status === "draft") {
         await env.DB.prepare(
@@ -856,12 +856,12 @@ const selectedRegistrationId = cleanText(
 
     // Créer un nouveau dossier
     if (selectedRegistrationId) {
-  return fail(
-    "Le dossier sélectionné est introuvable ou ne peut pas être modifié.",
-    404,
-    "registration_not_found"
-  );
-}
+      return fail(
+        "Le dossier sélectionné est introuvable ou ne peut pas être modifié.",
+        404,
+        "registration_not_found"
+      );
+    }
     const registrationId = id("regreq");
 
     await env.DB.prepare(
