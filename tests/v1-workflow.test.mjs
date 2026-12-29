@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { handleV1Api } from "../worker/v1-api.ts";
+import { handleSupabaseV1 } from "../netlify/functions/supabase-runtime.mjs";
 
 class Statement {
   constructor(db,sql){this.db=db;this.sql=sql;this.values=[]}
@@ -12,16 +13,188 @@ class Statement {
   async run(){const result=this.db.prepare(this.sql).run(...this.values);return {meta:{changes:Number(result.changes)}}}
 }
 class D1 {
-  constructor(){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql","0013_project_number_toolbox.sql","0014_notification_reminders.sql","0015_project_checklist_uses.sql","0016_trade_membership_suspension.sql","0017_finance_commission_settings.sql","0018_simulated_quote_payments.sql"])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
+  constructor(withEngagement=false){this.queries=[];this.sqlite=new DatabaseSync(":memory:");for(const name of ["0000_eureka_v1.sql","0001_eureka_accounts.sql","0002_eureka_identifiers.sql","0003_global_projects.sql","0004_global_project_work_items.sql","0005_global_project_task_subjects.sql","0006_global_project_task_collaboration.sql","0007_global_project_notes.sql","0008_project_organization_permissions.sql","0009_project_sessions_participants_permissions.sql","0010_example_projects_and_typography.sql","0011_global_project_session_reports.sql","0012_global_project_file_explorer.sql","0013_project_number_toolbox.sql","0014_notification_reminders.sql","0015_project_checklist_uses.sql","0016_trade_membership_suspension.sql","0017_finance_commission_settings.sql","0018_simulated_quote_payments.sql",...(withEngagement?["0021_item_engagement.sql","0023_task_deadline_reminders.sql"]:[])])this.sqlite.exec(readFileSync(new URL(`../drizzle/${name}`,import.meta.url),"utf8"))}
   prepare(sql){this.queries.push(sql);return new Statement(this.sqlite,sql)}
   async batch(statements){this.sqlite.exec("BEGIN");try{const results=[];for(const statement of statements)results.push(await statement.run());this.sqlite.exec("COMMIT");return results}catch(error){this.sqlite.exec("ROLLBACK");throw error}}
 }
 class Bucket { constructor(){this.data=new Map()} async put(key,value,options){this.data.set(key,{value,options})} async get(key){const item=this.data.get(key);if(!item)return null;return {body:item.value,httpEtag:"test",writeHttpMetadata(){}}} async delete(keys){for(const key of Array.isArray(keys)?keys:[keys])this.data.delete(key)} }
 
-const env=()=>({DB:new D1(),BUCKET:new Bucket(),OWNER_BOOTSTRAP_EMAIL:"fael@example.ch",OWNER_BOOTSTRAP_TOKEN:"owner-test-code",EUREKA_TEST_MODE:"true"});
+const env=(engagement=false)=>({DB:new D1(engagement),BUCKET:new Bucket(),OWNER_BOOTSTRAP_EMAIL:"fael@example.ch",OWNER_BOOTSTRAP_TOKEN:"owner-test-code",EUREKA_TEST_MODE:"true",...(engagement?{ITEM_ENGAGEMENT_ENABLED:"true"}:{})});
 async function call(runtime,method,path,cookie,payload){const headers={};if(cookie)headers.cookie=cookie;let body;if(payload instanceof FormData)body=payload;else if(payload!==undefined){headers["content-type"]="application/json";body=JSON.stringify(payload)}const response=await handleV1Api(new Request(`https://example.test/api/v1${path}`,{method,headers,body}),runtime);return {status:response.status,data:await response.json(),cookie:response.headers.get("set-cookie")?.split(";")[0]||cookie}}
 async function register(runtime,name,email,password="Motdepasse1",extra={}){const result=await call(runtime,"POST","/auth/register","",{name,email,password,...extra});assert.equal(result.status,201);return result.cookie}
 async function form(fields,fileName="document.pdf"){const data=new FormData();for(const [key,value] of Object.entries(fields))data.set(key,String(value));data.set("file",new File(["contenu"],fileName,{type:"application/pdf"}));return data}
+
+test("calendrier personnel : création privée, récurrence et validation",async()=>{
+  const runtime=env(),sqlite=runtime.DB.sqlite;
+  sqlite.exec(readFileSync(new URL("../drizzle/0024_personal_calendar.sql",import.meta.url),"utf8"));
+  const alice=await register(runtime,"Alice","calendar-alice@example.ch");
+  const bob=await register(runtime,"Bob","calendar-bob@example.ch");
+  const input={requestId:"12345678-1234-4234-8234-123456789abc",title:"Rendez-vous",description:"Texte",startDate:"2028-01-31",startTime:"09:30",repeat:"1m",untilDate:"2028-05-31"};
+  assert.equal((await call(runtime,"GET","/personal-calendar","")).status,401);
+  const created=await call(runtime,"POST","/personal-calendar",alice,input);
+  assert.equal(created.status,201);
+  assert.deepEqual(created.data.event,{id:`calendar_${input.requestId}`,title:input.title,description:input.description,startDate:input.startDate,startTime:input.startTime,repeat:input.repeat,untilDate:input.untilDate});
+  assert.equal((await call(runtime,"POST","/personal-calendar",alice,input)).status,201);
+  assert.equal((await call(runtime,"POST","/personal-calendar",alice,{...input,title:"Autre"})).status,409);
+  assert.equal((await call(runtime,"POST","/personal-calendar",bob,input)).status,409);
+  assert.equal((await call(runtime,"GET","/personal-calendar",alice)).data.events.length,1);
+  assert.deepEqual((await call(runtime,"GET","/personal-calendar",bob)).data.events,[]);
+  assert.equal((await call(runtime,"POST","/personal-calendar",alice,{...input,requestId:crypto.randomUUID(),startDate:"2028-02-30"})).status,400);
+  assert.equal((await call(runtime,"POST","/personal-calendar",alice,{...input,requestId:crypto.randomUUID(),repeat:"7d"})).status,400);
+  runtime.EUREKA_LOCAL_READ_ONLY="true";
+  assert.equal((await call(runtime,"POST","/personal-calendar",alice,{...input,requestId:crypto.randomUUID()})).status,403);
+  assert.equal((await call(runtime,"GET","/personal-calendar",alice)).data.events.length,1);
+});
+
+test("boards partagés : routes authentifiées et verrou exclusif",async()=>{
+  const runtime=env(),sqlite=runtime.DB.sqlite;
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const member=await register(runtime,"Membre","board-member@example.ch");
+  const stranger=await register(runtime,"Tiers","board-stranger@example.ch");
+  const memberId=sqlite.prepare("SELECT id FROM users WHERE email=?").get("board-member@example.ch").id;
+  const project=await call(runtime,"POST","/global-projects",owner,{projectNumber:"BOARD-001",title:"Projet board",summary:"Test",participantIds:[memberId]});
+  const projectId=project.data.id,path=`/global-projects/${projectId}/boards`;
+  assert.equal((await call(runtime,"GET",path,owner)).status,404);
+  sqlite.exec(readFileSync(new URL("../drizzle/0019_shared_boards.sql",import.meta.url),"utf8"));
+  runtime.SHARED_BOARDS_ENABLED="true";
+  assert.equal((await call(runtime,"POST",`/global-projects/${projectId}/accept`,member,{})).status,200);
+  const imported=await call(runtime,"POST",`${path}/import`,owner,{browserId:"browser",importKey:"key",document:{id:"local",name:"Board",summary:"",pages:[]}});
+  assert.equal(imported.status,200);
+  const board=imported.data.board;
+  assert.equal((await call(runtime,"GET",path,stranger)).status,403);
+  assert.equal((await call(runtime,"GET",path,member)).data.boards.length,1);
+  const lock=await call(runtime,"POST",`${path}/${board.id}/lock`,owner);
+  assert.equal(lock.status,200);
+  assert.equal((await call(runtime,"POST",`${path}/${board.id}/lock`,member)).status,403);
+  sqlite.prepare("INSERT INTO global_project_permissions (project_id,user_id,can_modify) VALUES (?,?,1) ON CONFLICT(project_id,user_id) DO UPDATE SET can_modify=1").run(projectId,memberId);
+  assert.equal((await call(runtime,"POST",`${path}/${board.id}/lock`,member)).status,409);
+  assert.equal((await call(runtime,"PUT",`${path}/${board.id}`,owner,{token:lock.data.token,revision:board.revision,document:{...board.document,name:"Modifié"}})).status,200);
+  runtime.EUREKA_LOCAL_READ_ONLY="true";
+  assert.equal((await call(runtime,"POST",`${path}/${board.id}/lock/renew`,owner,{token:lock.data.token})).status,403);
+});
+
+test("item engagement projet : droits, notifications existantes et révocation",async()=>{
+  const runtime=env(true),sqlite=runtime.DB.sqlite;
+  const owner=await register(runtime,"Admin","fael@example.ch","Motdepasse1",{ownerCode:"owner-test-code"});
+  const member=await register(runtime,"Membre","engagement-member@example.ch");
+  const stranger=await register(runtime,"Tiers","engagement-stranger@example.ch");
+  const memberId=sqlite.prepare("SELECT id FROM users WHERE email=?").get("engagement-member@example.ch").id;
+  const project=await call(runtime,"POST","/global-projects",owner,{projectNumber:"ENG-001",title:"Projet privé",summary:"Confidentiel",participantIds:[memberId]});
+  assert.equal(project.status,201);
+  const projectId=project.data.id;
+  const input={projectId,kind:"project",itemId:projectId,label:"Usurpé",subscribed:true,pinned:true};
+  assert.equal((await call(runtime,"PUT","/item-engagement",member,input)).status,404);
+  assert.equal((await call(runtime,"POST",`/global-projects/${projectId}/accept`,member,{})).status,200);
+  const saved=await call(runtime,"PUT","/item-engagement",member,input);
+  assert.equal(saved.status,200);
+  assert.deepEqual(saved.data.item,{projectId,kind:"project",itemId:projectId,label:"Projet privé",subscribed:true,pinned:true});
+  assert.deepEqual((await call(runtime,"GET","/item-engagement",member)).data.items,[saved.data.item]);
+  assert.deepEqual((await call(runtime,"GET","/item-engagement",stranger)).data.items,[]);
+  assert.equal((await call(runtime,"PUT","/item-engagement",stranger,input)).status,404);
+  assert.equal((await call(runtime,"PUT","/item-engagement",member,{...input,kind:"task"})).status,404);
+  assert.equal((await call(runtime,"PUT","/item-engagement",member,{...input,itemId:"autre"})).status,404);
+  const ownerId=sqlite.prepare("SELECT id FROM users WHERE email=?").get("fael@example.ch").id;
+  sqlite.prepare("INSERT INTO global_project_tasks (id,project_id,title,created_by) VALUES (?,?,?,?)").run("task-pin",projectId,"Tâche privée",ownerId);
+  sqlite.prepare("INSERT INTO global_project_task_subjects (id,project_id,name,created_by) VALUES (?,?,?,?)").run("subject-pin",projectId,"Volet privé",ownerId);
+  for(const [kind,itemId,label] of [["task","task-pin","Tâche privée"],["subject","subject-pin","Volet privé"]]){
+    const pinned=await call(runtime,"PUT","/item-engagement",member,{projectId,kind,itemId,label:"Usurpé",subscribed:false,pinned:true});
+    assert.equal(pinned.status,200);assert.equal(pinned.data.item.label,label);
+    assert.equal((await call(runtime,"PUT","/item-engagement",stranger,{projectId,kind,itemId,subscribed:false,pinned:true})).status,404);
+  }
+  assert.equal((await call(runtime,"GET","/item-engagement",member)).data.items.length,3);
+  sqlite.prepare("DELETE FROM global_project_tasks WHERE id=?").run("task-pin");
+  assert.equal((await call(runtime,"GET","/item-engagement",member)).data.items.length,2);
+  assert.equal((await call(runtime,"PUT","/item-engagement",member,{projectId,kind:"board",itemId:"missing",subscribed:false,pinned:true})).status,404);
+  sqlite.exec(readFileSync(new URL("../drizzle/0019_shared_boards.sql",import.meta.url),"utf8"));
+  runtime.SHARED_BOARDS_ENABLED="true";
+  const createdBoard=await call(runtime,"POST",`/global-projects/${projectId}/boards/import`,owner,{browserId:"browser",importKey:"board-pin",document:{id:"local-board",name:"Board privé",summary:"",pages:[]}});
+  assert.equal(createdBoard.status,200);
+  const boardId=createdBoard.data.board.id;
+  const boardPin=await call(runtime,"PUT","/item-engagement",member,{projectId,kind:"board",itemId:boardId,subscribed:false,pinned:true});
+  assert.equal(boardPin.status,200);assert.equal(boardPin.data.item.label,"Board privé");
+  assert.equal((await call(runtime,"GET","/item-engagement",member)).data.items.length,3);
+  sqlite.prepare("UPDATE shared_boards SET deleted=1 WHERE id=?").run(boardId);
+  assert.equal((await call(runtime,"GET","/item-engagement",member)).data.items.length,2);
+
+  // Seed explicitly: no automatic project event producer is connected.
+  const insert=sqlite.prepare("INSERT INTO item_engagement_events (event_id,project_id,item_kind,item_id,actor_id,event_type,message,available_at,cancelled) VALUES (?,?,?,?,?,?,?,?,0)");
+  insert.run("event/1",projectId,"project",projectId,ownerId,"updated","Message privé","2020-01-01T00:00:00.000Z");
+  insert.run("future",projectId,"project",projectId,ownerId,"deadline","Pas encore","9999-01-01T00:00:00.000Z");
+  const deliver=sqlite.prepare("INSERT INTO item_engagement_notifications (event_id,user_id) VALUES (?,?)");
+  deliver.run("event/1",memberId);deliver.run("future",memberId);
+  const notifications=(await call(runtime,"GET","/notifications",member)).data.notifications;
+  const event=notifications.find(entry=>entry.kind==="item_engagement");
+  assert.equal(event.message,"Message privé");
+  assert.equal(event.id,"item-engagement:event%2F1");
+  assert.equal(notifications.filter(entry=>entry.kind==="item_engagement").length,1);
+  assert.equal((await call(runtime,"PATCH",`/notifications/${event.id}`,stranger,{})).status,404);
+  assert.equal((await call(runtime,"PATCH","/notifications/item-engagement:future",member,{})).status,404);
+  assert.equal((await call(runtime,"PATCH",`/notifications/${event.id}`,member,{})).status,200);
+  assert.ok((await call(runtime,"GET","/notifications",member)).data.notifications.find(entry=>entry.id===event.id).read_at);
+  sqlite.exec(readFileSync(new URL("../drizzle/0022_task_project_activity.sql",import.meta.url),"utf8"));
+  sqlite.prepare("INSERT INTO global_project_tasks (id,project_id,title,due_at,created_by) VALUES (?,?,?,?,?)").run("due-task",projectId,"Date à vérifier","2020-01-02",ownerId);
+  const taskNotifications=(await call(runtime,"GET","/notifications",member)).data.notifications;
+  assert.ok(taskNotifications.some(entry=>entry.message==="Tâche ajoutée : Date à vérifier"));
+  const reminder=taskNotifications.find(entry=>entry.message.startsWith("Échéance le ")&&entry.message.includes("Date à vérifier"));
+  assert.ok(reminder);
+  assert.equal((await call(runtime,"PATCH",`/notifications/${reminder.id}`,stranger,{})).status,404);
+  assert.equal((await call(runtime,"PATCH",`/notifications/${reminder.id}`,member,{})).status,200);
+  assert.ok((await call(runtime,"GET","/notifications",member)).data.notifications.find(entry=>entry.id===reminder.id).read_at);
+  sqlite.prepare("UPDATE global_project_tasks SET due_at=NULL WHERE id=?").run("due-task");
+  assert.ok(!(await call(runtime,"GET","/notifications",member)).data.notifications.some(entry=>entry.id===reminder.id));
+
+  sqlite.prepare("UPDATE global_project_participants SET status='pending' WHERE project_id=? AND user_id=?").run(projectId,memberId);
+  assert.deepEqual((await call(runtime,"GET","/item-engagement",member)).data.items,[]);
+  assert.ok(!(await call(runtime,"GET","/notifications",member)).data.notifications.some(entry=>entry.id===event.id));
+  assert.equal((await call(runtime,"PATCH",`/notifications/${event.id}`,member,{})).status,404);
+  assert.equal((await call(runtime,"PUT","/item-engagement",member,input)).status,404);
+  sqlite.prepare("UPDATE global_project_participants SET status='accepted' WHERE project_id=? AND user_id=?").run(projectId,memberId);
+  sqlite.prepare("UPDATE users SET status='disabled' WHERE id=?").run(memberId);
+  assert.equal((await call(runtime,"GET","/item-engagement",member)).status,403);
+  assert.equal((await call(runtime,"GET","/notifications",member)).status,403);
+});
+
+test("item engagement désactivé sans migration préserve les notifications existantes",async()=>{
+  const runtime=env(),sqlite=runtime.DB.sqlite;
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'item_engagement_%'").get().n,0);
+  const member=await register(runtime,"Membre","disabled-engagement@example.ch");
+  const userId=sqlite.prepare("SELECT id FROM users WHERE email=?").get("disabled-engagement@example.ch").id;
+  sqlite.prepare("INSERT INTO notifications (id,user_id,kind,title,message,target_path) VALUES (?,?,?,?,?,?)").run("item-engagement:legacy",userId,"legacy","Ancienne","Préservée","/");
+  for(const flag of [undefined,"false","TRUE","1",""]){
+    runtime.ITEM_ENGAGEMENT_ENABLED=flag;
+    const before=runtime.DB.queries.length;
+    assert.equal((await call(runtime,"GET","/item-engagement",member)).status,404);
+    assert.equal((await call(runtime,"PUT","/item-engagement",member,{projectId:"p",kind:"project",itemId:"p",subscribed:true,pinned:true})).status,404);
+    assert.equal((await call(runtime,"GET","/item-engagement","")).status,404);
+    const list=await call(runtime,"GET","/notifications",member);
+    assert.equal(list.status,200);
+    assert.ok(list.data.notifications.some(notification=>notification.id==="item-engagement:legacy"));
+    assert.equal((await call(runtime,"PATCH","/notifications/item-engagement:legacy",member,{})).status,200);
+    assert.ok(!runtime.DB.queries.slice(before).some(sql=>/item_engagement_/i.test(sql)));
+  }
+});
+
+test("item engagement : le runtime Supabase transmet le flag serveur",async()=>{
+  const runtime=env(true),sqlite=runtime.DB.sqlite;
+  await register(runtime,"Membre","supabase-engagement@example.ch");
+  sqlite.exec("ALTER TABLE users ADD COLUMN supabase_auth_id TEXT");
+  sqlite.prepare("UPDATE users SET supabase_auth_id=? WHERE email=?").run("supabase-test","supabase-engagement@example.ch");
+  const sql={async unsafe(query,values){const statement=sqlite.prepare(query.replace(/\$\d+/g,"?"));if(/^\s*SELECT\b/i.test(query))return statement.all(...values);return {count:Number(statement.run(...values).changes)};}};
+  const options={sql,authUserId:"supabase-test",baseUrl:"https://example.test",serviceKey:"unused"};
+  const request=()=>new Request("https://example.test/api/v1/item-engagement");
+  const previous=process.env.ITEM_ENGAGEMENT_ENABLED;
+  try{
+    delete process.env.ITEM_ENGAGEMENT_ENABLED;
+    assert.equal((await handleSupabaseV1(request(),options)).status,404);
+    process.env.ITEM_ENGAGEMENT_ENABLED="true";
+    const response=await handleSupabaseV1(request(),options);
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(),{items:[]});
+  }finally{
+    if(previous===undefined)delete process.env.ITEM_ENGAGEMENT_ENABLED;
+    else process.env.ITEM_ENGAGEMENT_ENABLED=previous;
+  }
+});
 
 test("commissions : accès réservé, validation et protection contre les modifications concurrentes",async()=>{
   const runtime=env();
@@ -109,6 +282,35 @@ test("comptes Eurêka, permissions et workflow persistant",async()=>{
   const globalProject=runtime.DB.sqlite.prepare("SELECT status FROM global_projects WHERE id=?").get(assigned.data.projectId);assert.equal(globalProject.status,"active");
   const globalParticipants=runtime.DB.sqlite.prepare("SELECT COUNT(*) count FROM global_project_participants WHERE project_id=? AND status='accepted'").get(assigned.data.projectId);assert.equal(globalParticipants.count,2);
   const specification=runtime.DB.sqlite.prepare("SELECT content_json FROM global_project_specifications WHERE project_id=?").get(assigned.data.projectId);assert.equal(JSON.parse(specification.content_json).requiredCredits,"30");
+  const foreignId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("foreign@example.ch").id;
+  runtime.DB.sqlite.prepare("INSERT INTO trade_memberships (id,trade_id,user_id,role,status) VALUES (?,?,?,'admin_metier','active')").run("other-trade-admin","trade-rd-horlogerie",foreignId);
+  const projectId=assigned.data.projectId;
+  const ownerId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("fael@example.ch").id;
+  const adminId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("admin.auto@example.ch").id;
+  const freelance2Id=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("free2@example.ch").id;
+  const mandataireId=runtime.DB.sqlite.prepare("SELECT id FROM users WHERE email=?").get("mand@example.ch").id;
+  runtime.DB.sqlite.prepare("INSERT INTO global_project_participants (project_id,user_id,status) VALUES (?,?,'accepted')").run(projectId,ownerId);
+  runtime.DB.sqlite.prepare("INSERT INTO global_project_participants (project_id,user_id,status) VALUES (?,?,'accepted')").run(projectId,freelance2Id);
+  runtime.DB.sqlite.prepare("INSERT INTO global_project_participants (project_id,user_id,status) VALUES (?,?,'pending')").run(projectId,adminId);
+  runtime.DB.sqlite.prepare("INSERT INTO trade_memberships (id,trade_id,user_id,role,status,project_class) VALUES (?,?,?,'freelance','active','D')").run("mandataire-second-role",tradeId,mandataireId);
+  runtime.DB.sqlite.prepare("INSERT INTO global_project_notebooks (id,project_id,name,created_by) VALUES (?,?,?,?)").run("trade-notebook",projectId,"Carnet métier",ownerId);
+  const visible=async cookie=>(await call(runtime,"GET","/session",cookie)).data.globalProjects.some(item=>item.id===projectId);
+  assert.equal(await visible(owner),false);
+  assert.equal(await visible(admin),true);
+  assert.equal((await call(runtime,"GET","/session",admin)).data.globalProjects.find(item=>item.id===projectId).my_status,"accepted");
+  assert.equal(await visible(freelance.account),true);
+  assert.equal(await visible(mandataire.account),true);
+  assert.equal(await visible(foreign),false);
+  assert.equal(await visible(freelance2.account),false);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/specification`,owner)).status,404);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/specification`,admin)).status,200);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/specification`,mandataire.account)).status,200);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/specification`,freelance.account)).status,200);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/specification`,foreign)).status,404);
+  assert.equal((await call(runtime,"GET",`/global-projects/${projectId}/specification`,freelance2.account)).status,404);
+  assert.equal((await call(runtime,"GET","/session",owner)).data.projects.some(item=>item.id===projectId),false);
+  assert.equal((await call(runtime,"GET","/project-tools",owner)).data.notebooks.some(item=>item.id==="trade-notebook"),false);
+  assert.equal((await call(runtime,"GET","/project-tools",admin)).data.notebooks.some(item=>item.id==="trade-notebook"),true);
 });
 
 test("gestion de l’accès d’un membre limitée au métier, durée et réactivation",async()=>{

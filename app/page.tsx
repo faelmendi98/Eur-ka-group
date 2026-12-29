@@ -13,6 +13,8 @@ import DocumentPreview from "./document-preview";
 import CommissionSettings from "./commission-settings";
 import Calendar from "./calendar";
 import { collectCalendarEvents } from "./calendar-events";
+import { ItemEngagementButtons, ItemEngagementProvider, PinnedItems, usePendingItemDestination } from "./item-engagement";
+import { useSharedBoards } from "./use-shared-boards";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type EmailAvailability = "idle" | "checking" | "available" | "taken" | "invalid";
@@ -1716,6 +1718,7 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
 }
 
 function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProject}:{shared:MvpSharedProps;requestedProjectId?:string|null;onConsumeRequestedProject?:()=>void}) {
+  const pendingDestination=usePendingItemDestination();
   const [createOpen,setCreateOpen]=useState(false);
   const [projectNumber,setProjectNumber]=useState("");
   const [title,setTitle]=useState("");
@@ -1731,7 +1734,7 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
   const selectableUsers=[...new Map(shared.users.filter(user=>user.status!=="suspended"&&user.role!=="En attente"&&user.id!==shared.currentUser.id).map(user=>[user.id,user])).values()].sort((a,b)=>a.name.localeCompare(b.name,"fr"));
   const selectedProject=shared.globalProjects.find(project=>project.id===selectedProjectId)||null;
   const detailProject=shared.globalProjects.find(project=>project.id===requestedProjectId)||selectedProject;
-  useEffect(()=>{if(requestedProjectId){setSelectedProjectId(requestedProjectId);setProjectTab("Vue d’ensemble");onConsumeRequestedProject?.()}},[requestedProjectId,onConsumeRequestedProject]);
+  useEffect(()=>{if(requestedProjectId){const kind=pendingDestination.item?.projectId===requestedProjectId?pendingDestination.item.kind:"project";setSelectedProjectId(requestedProjectId);setProjectTab(kind==="board"?"Boîte à outils":["task","subject"].includes(kind)?"Tâches":"Vue d’ensemble");onConsumeRequestedProject?.()}},[requestedProjectId,onConsumeRequestedProject,pendingDestination.item]);
   const createProject=async()=>{
     setSaving(true);
     try{if(await shared.onCreateGlobalProject(projectNumber.trim(),title.trim(),summary.trim(),participantIds,projectClass,Number(requiredCredits)||0)){setCreateOpen(false);setProjectNumber("");setTitle("");setSummary("");setProjectClass("C");setRequiredCredits("30");setParticipantIds([])}}
@@ -1748,7 +1751,7 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
   };
   return <section className="mvp-workspace global-projects-board">
     <div className="mvp-board-head"><div><span data-gui-copy="copy0203"><GuiCopy id="copy0203.0" /></span><h3 data-gui-copy="copy0204"><GuiCopy id="copy0204.0" /></h3><p data-gui-copy="copy0205"><GuiCopy id="copy0205.0" /></p></div>{isGlobalAdmin&&<button data-gui-copy="copy0206" type="button" onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0206.0" /></button>}</div>
-    {!shared.globalProjects.length?<p data-gui-copy="copy0207" className="mvp-empty">{isGlobalAdmin?<GuiCopy id="copy0207.0" />:<GuiCopy id="copy0207.1" />}</p>:<div className="global-project-list">{shared.globalProjects.map(project=><button type="button" className={`global-project-card${project.isExample?" example":""}`} key={project.id} onClick={()=>{setSelectedProjectId(project.id);setProjectTab("Vue d’ensemble")}}><span data-gui-copy="copy0208" className={`global-project-status ${project.status}`}>{project.isExample?<GuiCopy id="copy0208.0" />:project.status==="active"?<GuiCopy id="copy0208.1" />:project.status==="archived"?<GuiCopy id="copy0208.2" />:<GuiCopy id="copy0208.3" />}</span><strong>{project.title}</strong><span>{project.summary}</span><small>Classe {project.specification?.content.projectClass||"C"} · {project.specification?.content.requiredCredits||"0"} crédits · {project.participants.filter(person=>person.status==="accepted").length} / {project.participants.length} participants confirmés · Créé par {project.creatorName}</small><b data-gui-copy="copy0209"><GuiCopy id="copy0209.0" /></b></button>)}</div>}
+    {!shared.globalProjects.length?<p data-gui-copy="copy0207" className="mvp-empty">{isGlobalAdmin?<GuiCopy id="copy0207.0" />:<GuiCopy id="copy0207.1" />}</p>:<div className="global-project-list">{shared.globalProjects.map(project=><div className="global-project-card-wrap" key={project.id}><button type="button" className={`global-project-card${project.isExample?" example":""}`} onClick={()=>{setSelectedProjectId(project.id);setProjectTab("Vue d’ensemble")}}><span data-gui-copy="copy0208" className={`global-project-status ${project.status}`}>{project.isExample?<GuiCopy id="copy0208.0" />:project.status==="active"?<GuiCopy id="copy0208.1" />:project.status==="archived"?<GuiCopy id="copy0208.2" />:<GuiCopy id="copy0208.3" />}</span><strong>{project.title}</strong><span>{project.summary}</span><small>Classe {project.specification?.content.projectClass||"C"} · {project.specification?.content.requiredCredits||"0"} crédits · {project.participants.filter(person=>person.status==="accepted").length} / {project.participants.length} participants confirmés · Créé par {project.creatorName}</small><b data-gui-copy="copy0209"><GuiCopy id="copy0209.0" /></b></button><ItemEngagementButtons projectId={project.id} kind="project" itemId={project.id} label={project.title} available={!project.id.startsWith("SIM-")}/></div>)}</div>}
     {!shared.globalProjects.some(project=>project.isExample)&&<button type="button" className="global-project-example-launch" disabled={creatingExample} onClick={()=>void openExample()}><span data-gui-copy="copy0210"><GuiCopy id="copy0210.0" /></span><strong data-gui-copy="copy0211">{creatingExample?<GuiCopy id="copy0211.0" />:<GuiCopy id="copy0211.1" />}</strong><small data-gui-copy="copy0212"><GuiCopy id="copy0212.0" /></small></button>}
     {createOpen&&<div className="modal-backdrop" onMouseDown={()=>!saving&&setCreateOpen(false)}><section className="modal global-project-create-modal" onMouseDown={event=>event.stopPropagation()}><div className="modal-head"><div><span data-gui-copy="copy0213"><GuiCopy id="copy0213.0" /></span><h2 data-gui-copy="copy0214"><GuiCopy id="copy0214.0" /></h2></div><button data-gui-copy="copy0215" type="button" aria-label="Fermer" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0215.0" /></button></div><label data-gui-copy="copy1262"><GuiCopy id="copy1262.0" /><input required autoFocus maxLength={80} value={projectNumber} onChange={event=>setProjectNumber(event.target.value)} placeholder="Ex. EUR-2026-001"/></label><label data-gui-copy="copy1263"><GuiCopy id="copy1263.0" /><input required maxLength={160} value={title} onChange={event=>setTitle(event.target.value)} placeholder="Ex. Refonte de la plateforme"/></label><label data-gui-copy="copy1264"><GuiCopy id="copy1264.0" /><textarea required maxLength={3000} rows={4} value={summary} onChange={event=>setSummary(event.target.value)} placeholder="Présentez brièvement l’objectif et le périmètre du projet."/></label><div className="mvp-form-grid"><label>Classe du projet<select value={projectClass} onChange={event=>setProjectClass(event.target.value)}>{["D","C","B","A","S"].map(value=><option key={value}>{value}</option>)}</select></label><label>Crédits du projet<input type="number" min="0" max="100" value={requiredCredits} onChange={event=>setRequiredCredits(event.target.value)}/></label></div><fieldset className="global-project-people"><legend data-gui-copy="copy0216"><GuiCopy id="copy0216.0" /></legend>{selectableUsers.length?selectableUsers.map(user=><label key={user.id}><input type="checkbox" checked={participantIds.includes(user.id)} onChange={event=>setParticipantIds(current=>event.target.checked?[...current,user.id]:current.filter(id=>id!==user.id))}/><span><b>{user.name}</b><small>{user.role} · {user.tradeName}</small></span></label>):<p data-gui-copy="copy0217"><GuiCopy id="copy0217.0" /></p>}</fieldset><p data-gui-copy="copy0218" className="global-project-hint"><GuiCopy id="copy0218.0" /></p><div className="modal-actions"><button data-gui-copy="copy0219" type="button" disabled={saving} onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0219.0" /></button><button data-gui-copy="copy0220" type="button" className="primary" disabled={saving||!projectNumber.trim()||!title.trim()||!summary.trim()||!participantIds.length||Number(requiredCredits)<0||Number(requiredCredits)>100||!Number.isFinite(Number(requiredCredits))} onClick={()=>void createProject()}>{saving?<GuiCopy id="copy0220.0" />:<GuiCopy id="copy0220.1" />}</button></div></section></div>}
     {detailProject&&<GlobalProjectDetailModal
@@ -1799,15 +1802,15 @@ function GlobalProjectsBoard({shared,requestedProjectId,onConsumeRequestedProjec
   </section>;
 }
 
-function GlobalItemMenu({label,canMove,canDelete,onMove,onDelete,deleteConfirmation}:{label:string;canMove:boolean;canDelete:boolean;onMove:()=>void;onDelete:()=>void;deleteConfirmation?:string}){
-  if(!canMove&&!canDelete)return null;
-  return <details className="global-item-actions" onClick={event=>event.stopPropagation()}>
+function GlobalItemMenu({label,canMove,canDelete,onMove,onDelete,deleteConfirmation,engagement}:{label:string;canMove:boolean;canDelete:boolean;onMove:()=>void;onDelete:()=>void;deleteConfirmation?:string;engagement?:{projectId:string;kind:"task"|"subject";itemId:string}}){
+  return <><ItemEngagementButtons projectId={engagement?.projectId||""} kind={engagement?.kind||""} itemId={engagement?.itemId||""} label={label} available={Boolean(engagement&&!engagement.projectId.startsWith("SIM-"))}/>
+  {(canMove||canDelete)&&<details className="global-item-actions" onClick={event=>event.stopPropagation()}>
     <summary data-gui-copy="copy0221" aria-label={`Actions pour ${label}`} title="Actions"><GuiCopy id="copy0221.0" /></summary>
     <div role="menu">
       {canMove&&<button data-gui-copy="copy0222" type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");onMove()}}><GuiCopy id="copy0222.0" /></button>}
       {canDelete&&<button data-gui-copy="copy0223" type="button" role="menuitem" onClick={event=>{event.currentTarget.closest("details")?.removeAttribute("open");if(window.confirm(deleteConfirmation||`Supprimer « ${label} » ?`))onDelete()}}><GuiCopy id="copy0223.0" /></button>}
     </div>
-  </details>;
+  </details>}</>;
 }
 
 function GlobalMoveBrowser({request,projects,currentUserId,isGlobalAdmin,onMove,onClose}:{request:GlobalMoveRequest;projects:GlobalProject[];currentUserId:string;isGlobalAdmin:boolean;onMove:(request:GlobalMoveRequest,destination:GlobalMoveDestination)=>Promise<boolean>;onClose:()=>void}){
@@ -2021,6 +2024,7 @@ function GlobalProjectDocumentsExplorer({project,canImport,canExport,canMove,can
         const children=folders.some(child=>child.parentId===folder.id)||documents.some(document=>document.folderId===folder.id);
         return <article className="global-project-folder-row" key={folder.id}>
           <button type="button" className="global-project-folder-open" onClick={()=>openFolder(folder.id)}><span data-gui-copy="copy0284"><GuiCopy id="copy0284.0" /></span><strong>{folder.name}</strong><small>{folders.filter(child=>child.parentId===folder.id).length} dossier(s) · {documents.filter(document=>document.folderId===folder.id).length} document(s)</small></button>
+          <ItemEngagementButtons projectId={project.id} kind="folder" itemId={folder.id} label={folder.name} available={false}/>
           <details className="global-item-actions"><summary data-gui-copy="copy0285" aria-label={`Actions pour le dossier ${folder.name}`}><GuiCopy id="copy0285.0" /></summary><div role="menu"><button data-gui-copy="copy0286" type="button" role="menuitem" onClick={()=>{void navigator.clipboard?.writeText(`${window.location.origin}/global-projects/${project.id}/folders/${folder.id}`)}}><GuiCopy id="copy0286.0" /></button>{canModify&&<button data-gui-copy="copy0287" type="button" role="menuitem" onClick={()=>setFolderDialog({id:folder.id,name:folder.name})}><GuiCopy id="copy0287.0" /></button>}{canDelete&&<button data-gui-copy="copy0288" type="button" role="menuitem" onClick={()=>{if(window.confirm(`Supprimer le dossier « ${folder.name} » ?`)){if(children)setFeedback("Le dossier doit être vide avant sa suppression.");else void onDeleteFolder(project.id,folder.id)}}}><GuiCopy id="copy0288.0" /></button>}</div></details>
         </article>;
       })}
@@ -2045,8 +2049,10 @@ type GlobalProjectBoardStroke={id:string;color:string;width:number;points:{x:num
 type GlobalProjectBoardPage={id:string;title:string;blocks:GlobalProjectBoardBlock[];strokes?:GlobalProjectBoardStroke[]};
 type GlobalProjectBoard={id:string;name:string;summary:string;pages:GlobalProjectBoardPage[]};
 
-function GlobalProjectBoard({projectId}:{projectId:string}) {
+function GlobalProjectBoard({projectId,userId,canModify}:{projectId:string;userId:string;canModify:boolean}) {
   const storageKey=`eureka-project-boards:${projectId}`;
+  const sharedMode=process.env.NEXT_PUBLIC_SHARED_BOARDS_ENABLED==="true"&&!projectId.startsWith("SIM-");
+  const pendingDestination=usePendingItemDestination();
   const workspaceRef=useRef<HTMLDivElement|null>(null);
   const historyRef=useRef<GlobalProjectBoard[][]>([]);
   const futureRef=useRef<GlobalProjectBoard[][]>([]);
@@ -2067,12 +2073,22 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
   const [drawingColor,setDrawingColor]=useState("#222222");
   const [drawingWidth,setDrawingWidth]=useState(3);
   const [strokePreview,setStrokePreview]=useState<GlobalProjectBoardStroke|null>(null);
+  const sharedBoards=useSharedBoards(sharedMode,projectId,userId,canModify,boards,setBoards,selectedBoardId,setSelectedBoardId,setSelectedPageId);
+  const boardEditable=!sharedMode||sharedBoards.editable;
+  useEffect(()=>{
+    const item=pendingDestination.item;
+    if(!sharedMode||!sharedBoards.ready||!item||item.kind!=="board"||item.projectId!==projectId)return;
+    if(boards.some(board=>board.id===item.itemId))void sharedBoards.open(item.itemId);
+    else setStorageError("Ce board n’est plus disponible.");
+    pendingDestination.consume?.();
+  },[sharedMode,sharedBoards.ready,sharedBoards.open,pendingDestination.item,pendingDestination.consume,projectId,boards]);
   useEffect(()=>{
     const syncFullscreen=()=>setIsFullscreen(document.fullscreenElement===workspaceRef.current);
     document.addEventListener("fullscreenchange",syncFullscreen);
     return ()=>document.removeEventListener("fullscreenchange",syncFullscreen);
   },[]);
   useEffect(()=>{
+    if(sharedMode)return;
     try{
       const stored=window.localStorage.getItem(storageKey);
       if(stored){
@@ -2082,38 +2098,47 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
       }
       setStorageError("");setHydrated(true);
     }catch{setStorageError("Impossible de charger les boards enregistrés dans ce navigateur.")}
-  },[storageKey]);
+  },[storageKey,sharedMode]);
   useEffect(()=>{
-    if(!hydrated)return;
+    if(sharedMode||!hydrated)return;
     try{window.localStorage.setItem(storageKey,JSON.stringify(boards));setStorageError("")}
     catch{setStorageError("Enregistrement du board impossible dans ce navigateur. Vérifiez l’espace de stockage disponible.")}
-  },[hydrated,boards,storageKey]);
+  },[hydrated,boards,storageKey,sharedMode]);
   const selectedBoard=boards.find(board=>board.id===selectedBoardId)||null;
   const selectedPage=selectedBoard?.pages.find(page=>page.id===selectedPageId)||selectedBoard?.pages[0]||null;
-  const createBoard=()=>{
+  const createBoard=async()=>{
     if(!name.trim())return;
     const board:GlobalProjectBoard={id:`board-${Date.now()}`,name:name.trim(),summary:summary.trim(),pages:[{id:`page-${Date.now()}`,title:"Première page",blocks:[]}]};
+    if(sharedMode){
+      if(await sharedBoards.create(board)){setName("");setSummary("");setCreateOpen(false)}
+      return;
+    }
     setBoardsWithHistory(current=>[...current,board]);setSelectedBoardId(board.id);setSelectedPageId(board.pages[0].id);setName("");setSummary("");setCreateOpen(false);
   };
-  const pushHistory=()=>{
-    historyRef.current=[...historyRef.current.slice(-49),structuredClone(boards)];
+  const pushHistory=(snapshot=boards)=>{
+    historyRef.current=[...historyRef.current.slice(-49),structuredClone(snapshot)];
     futureRef.current=[];
   };
   const setBoardsWithHistory=(update:(current:GlobalProjectBoard[])=>GlobalProjectBoard[])=>{
+    if(sharedMode){const previous=sharedBoards.current();if(sharedBoards.update(update))pushHistory(previous);return}
     pushHistory();
     setBoards(update);
   };
   const undo=()=>{
     const previous=historyRef.current.pop();
     if(!previous)return;
-    futureRef.current=[...futureRef.current,structuredClone(boards)];
-    setBoards(previous);
+    const current=sharedMode?sharedBoards.current():boards;
+    if(sharedMode&&!sharedBoards.update(()=>previous)){historyRef.current.push(previous);return}
+    futureRef.current=[...futureRef.current,structuredClone(current)];
+    if(!sharedMode)setBoards(previous);
   };
   const redo=()=>{
     const next=futureRef.current.pop();
     if(!next)return;
-    historyRef.current=[...historyRef.current,structuredClone(boards)];
-    setBoards(next);
+    const current=sharedMode?sharedBoards.current():boards;
+    if(sharedMode&&!sharedBoards.update(()=>next)){futureRef.current.push(next);return}
+    historyRef.current=[...historyRef.current,structuredClone(current)];
+    if(!sharedMode)setBoards(next);
   };
   const updateBoard=(boardId:string,update:(board:GlobalProjectBoard)=>GlobalProjectBoard)=>setBoardsWithHistory(current=>current.map(board=>board.id===boardId?update(board):board));
   const strokePoint=(event:React.PointerEvent<SVGSVGElement>)=>{
@@ -2121,7 +2146,7 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
     return {x:Math.min(6000,Math.max(0,event.clientX-rect.left)),y:Math.min(6000,Math.max(0,event.clientY-rect.top))};
   };
   const beginStroke=(event:React.PointerEvent<SVGSVGElement>)=>{
-    if(!drawing||!selectedBoard||!selectedPage||activeStrokeRef.current||(event.pointerType==="mouse"&&event.button!==0))return;
+    if(!boardEditable||!drawing||!selectedBoard||!selectedPage||activeStrokeRef.current||(event.pointerType==="mouse"&&event.button!==0))return;
     event.preventDefault();
     const stroke={id:crypto.randomUUID(),color:drawingColor,width:drawingWidth,points:[strokePoint(event)]};
     activeStrokeRef.current={pointerId:event.pointerId,boardId:selectedBoard.id,pageId:selectedPage.id,stroke};
@@ -2147,8 +2172,9 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
     const page:GlobalProjectBoardPage={id:`page-${Date.now()}`,title:"Nouvelle page",blocks:[]};
     updateBoard(selectedBoard.id,board=>({...board,pages:[...board.pages,page]}));setSelectedPageId(page.id);
   };
-  const deleteBoard=(boardId:string)=>{
+  const deleteBoard=async(boardId:string)=>{
     if(!window.confirm("Supprimer ce board ?"))return;
+    if(sharedMode){await sharedBoards.remove(boardId);return}
     setBoardsWithHistory(current=>current.filter(board=>board.id!==boardId));if(selectedBoardId===boardId){setSelectedBoardId(null);setSelectedPageId(null)}
   };
   const deletePage=()=>{
@@ -2219,6 +2245,7 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
         if(document.fullscreenElement===workspaceRef.current)void document.exitFullscreen();
         return;
       }
+      if(!boardEditable)return;
       if(command&&event.key.toLowerCase()==="z"){
         event.preventDefault();
         if(event.shiftKey)redo();else undo();
@@ -2257,22 +2284,25 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
     };
     window.addEventListener("keydown",onKeyDown);
     return ()=>window.removeEventListener("keydown",onKeyDown);
-  },[boards,selectedBoard,selectedPage,selectedBlockId,isFullscreen]);
+  },[boards,selectedBoard,selectedPage,selectedBlockId,isFullscreen,boardEditable]);
   return <section className="global-project-board-tool">
-    <header><div><span data-gui-copy="copy0299"><GuiCopy id="copy0299.0" /></span><h3 data-gui-copy="copy0300"><GuiCopy id="copy0300.0" /></h3></div>{!selectedBoard&&<button data-gui-copy="copy0301" type="button" className="primary" onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0301.0" /></button>}{selectedBoard&&<button data-gui-copy="copy0302" type="button" onClick={()=>setSelectedBoardId(null)}><GuiCopy id="copy0302.0" /></button>}</header>
-    {storageError&&<p role="alert">{storageError}</p>}
+    <header><div><span data-gui-copy="copy0299"><GuiCopy id="copy0299.0" /></span><h3 data-gui-copy="copy0300"><GuiCopy id="copy0300.0" /></h3></div>{!selectedBoard&&(!sharedMode||canModify)&&<button data-gui-copy="copy0301" type="button" className="primary" disabled={sharedMode&&(sharedBoards.loading||!sharedBoards.ready)} onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0301.0" /></button>}{selectedBoard&&<button data-gui-copy="copy0302" type="button" onClick={()=>{if(sharedMode)sharedBoards.release();setSelectedBoardId(null)}}><GuiCopy id="copy0302.0" /></button>}</header>
+    {(sharedBoards.error||storageError)&&<p role="alert">{sharedBoards.error||storageError}</p>}
+    {sharedMode&&selectedBoard&&!boardEditable&&<p role="status">Lecture seule : ce board est verrouillé ou vous ne disposez pas des droits de modification.</p>}
     {!selectedBoard&&<>
       {boards.length?<div className="global-project-board-card-grid">{boards.map(board=><article className="global-project-board-card" key={board.id}>
-        <button type="button" onClick={()=>{setSelectedBoardId(board.id);setSelectedPageId(board.pages[0]?.id||null)}}><i data-gui-copy="copy0303"><GuiCopy id="copy0303.0" /></i><span><small>BOARD · {board.pages.length} onglet{board.pages.length>1?"s":""}</small><strong>{board.name}</strong><em>{board.summary||"Sans résumé"}</em></span><b data-gui-copy="copy0304"><GuiCopy id="copy0304.0" /></b></button>
-        <details className="global-item-actions"><summary data-gui-copy="copy0305" aria-label={`Actions pour ${board.name}`} title="Actions"><GuiCopy id="copy0305.0" /></summary><div><button data-gui-copy="copy0306" type="button" onClick={()=>deleteBoard(board.id)}><GuiCopy id="copy0306.0" /></button></div></details>
-      </article>)}</div>:<div className="global-project-board-empty"><i data-gui-copy="copy0307"><GuiCopy id="copy0307.0" /></i><b data-gui-copy="copy0308"><GuiCopy id="copy0308.0" /></b><p data-gui-copy="copy0309"><GuiCopy id="copy0309.0" /></p><button data-gui-copy="copy0310" type="button" onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0310.0" /></button></div>}
+        <button type="button" onClick={()=>{historyRef.current=[];futureRef.current=[];if(sharedMode)void sharedBoards.open(board.id);else{setSelectedBoardId(board.id);setSelectedPageId(board.pages[0]?.id||null)}}}><i data-gui-copy="copy0303"><GuiCopy id="copy0303.0" /></i><span><small>BOARD · {board.pages.length} onglet{board.pages.length>1?"s":""}</small><strong>{board.name}</strong><em>{board.summary||"Sans résumé"}</em></span><b data-gui-copy="copy0304"><GuiCopy id="copy0304.0" /></b></button>
+        <ItemEngagementButtons projectId={projectId} kind="board" itemId={board.id} label={board.name} available={sharedMode}/>
+        {(!sharedMode||canModify)&&<details className="global-item-actions"><summary data-gui-copy="copy0305" aria-label={`Actions pour ${board.name}`} title="Actions"><GuiCopy id="copy0305.0" /></summary><div><button data-gui-copy="copy0306" type="button" onClick={()=>void deleteBoard(board.id)}><GuiCopy id="copy0306.0" /></button></div></details>}
+      </article>)}</div>:<div className="global-project-board-empty"><i data-gui-copy="copy0307"><GuiCopy id="copy0307.0" /></i><b data-gui-copy="copy0308"><GuiCopy id="copy0308.0" /></b><p data-gui-copy="copy0309"><GuiCopy id="copy0309.0" /></p>{(!sharedMode||canModify)&&<button data-gui-copy="copy0310" type="button" disabled={sharedMode&&(sharedBoards.loading||!sharedBoards.ready)} onClick={()=>setCreateOpen(true)}><GuiCopy id="copy0310.0" /></button>}</div>}
     </>}
     {selectedBoard&&selectedPage&&<div ref={workspaceRef} className={`global-project-board-workspace${isFullscreen?" is-fullscreen":""}`}>
       <aside>
         <div><span data-gui-copy="copy0311"><GuiCopy id="copy0311.0" /></span><strong>{selectedBoard.name}</strong><p>{selectedBoard.summary||"Sans résumé"}</p></div>
         <nav aria-label="Pages du board">{selectedBoard.pages.map((page,index)=><button type="button" className={selectedPage.id===page.id?"active":""} key={page.id} title={page.title} onClick={()=>setSelectedPageId(page.id)}><small>{String(index+1).padStart(2,"0")}</small><span>{page.title}</span></button>)}</nav>
-        <button data-gui-copy="copy0312" type="button" className="global-project-board-add-page" onClick={addPage}><GuiCopy id="copy0312.0" /></button>
+        <button data-gui-copy="copy0312" type="button" className="global-project-board-add-page" disabled={!boardEditable} onClick={addPage}><GuiCopy id="copy0312.0" /></button>
       </aside>
+      <fieldset disabled={!boardEditable} style={{margin:0,padding:0,border:0,minWidth:0}}>
       <article className="global-project-board-canvas">
         <header><input value={selectedPage.title} maxLength={120} aria-label="Titre de l’onglet" onChange={event=>updateBoard(selectedBoard.id,board=>({...board,pages:board.pages.map(page=>page.id===selectedPage.id?{...page,title:event.target.value}:page)}))}/>
           <div><label data-gui-copy="copy1272"><GuiCopy id="copy1272.0" /><input type="file" accept="image/*" onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(file)readImage(file,80,80)}}/></label><button data-gui-copy="copy0313" type="button" onClick={()=>addBlock("text","",80,80)}><GuiCopy id="copy0313.0" /></button><button data-gui-copy="copy0314" type="button" aria-pressed={drawing} className={drawing?"global-project-board-pencil active":"global-project-board-pencil"} onClick={()=>setDrawing(!drawing)}><GuiCopy id="copy0314.0" /></button>{drawing&&<div className="global-project-board-pencil-options"><label data-gui-copy="copy1273"><GuiCopy id="copy1273.0" /><input aria-label="Couleur du crayon" type="color" value={drawingColor} onChange={event=>setDrawingColor(event.target.value)}/></label><label data-gui-copy="copy1274"><GuiCopy id="copy1274.0" /><input aria-label="Taille du trait" type="range" min="1" max="32" value={drawingWidth} onChange={event=>setDrawingWidth(Number(event.target.value))}/><output>{drawingWidth}px</output></label></div>}<button data-gui-copy="copy0315" type="button" disabled={selectedBoard.pages.length===1} onClick={deletePage}><GuiCopy id="copy0315.0" /></button><button data-gui-copy="copy0316" type="button" className="global-project-board-fullscreen" onClick={()=>void toggleFullscreen()}>{isFullscreen?<GuiCopy id="copy0316.0" />:<GuiCopy id="copy0316.1" />}</button></div>
@@ -2281,13 +2311,14 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
           onClick={event=>{if(event.target===event.currentTarget)setSelectedBlockId(null)}}
           onDragOver={event=>event.preventDefault()}
           onDoubleClick={event=>{
-            if(event.target!==event.currentTarget)return;
+            if(!boardEditable||event.target!==event.currentTarget)return;
             const rect=event.currentTarget.getBoundingClientRect();
             const {x,y}=boardDropPosition({x:event.clientX,y:event.clientY},{x:rect.left,y:rect.top},{x:0,y:0});
             addBlock("text","",x,y);
           }}
           onDrop={event=>{
             event.preventDefault();
+            if(!boardEditable)return;
             const rect=event.currentTarget.getBoundingClientRect();
             const blockId=event.dataTransfer.getData("text/x-board-block");
             const grab=dragRef.current?.id===blockId?dragRef.current:{x:0,y:0};
@@ -2315,13 +2346,16 @@ function GlobalProjectBoard({projectId}:{projectId:string}) {
           {!selectedPage.blocks.length&&<button data-gui-copy="copy0319" type="button" className="global-project-board-add-block" onClick={()=>addBlock("text")}><GuiCopy id="copy0319.0" /></button>}
         </div>
       </article>
+      </fieldset>
     </div>}
-    {createOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="global-project-submodal global-project-board-create" role="dialog" aria-modal="true" aria-label="Créer un board" onMouseDown={event=>event.stopPropagation()}><header><div><span data-gui-copy="copy0320"><GuiCopy id="copy0320.0" /></span><h3 data-gui-copy="copy0321"><GuiCopy id="copy0321.0" /></h3></div><button data-gui-copy="copy0322" type="button" aria-label="Fermer" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0322.0" /></button></header><label data-gui-copy="copy1275"><GuiCopy id="copy1275.0" /><input autoFocus value={name} maxLength={120} placeholder="Ex. Étude du produit" onChange={event=>setName(event.target.value)}/></label><label data-gui-copy="copy1276"><GuiCopy id="copy1276.0" /><textarea value={summary} rows={4} maxLength={500} placeholder="Présentez brièvement l’objectif du board." onChange={event=>setSummary(event.target.value)}/></label><footer><button data-gui-copy="copy0323" type="button" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0323.0" /></button><button data-gui-copy="copy0324" type="button" className="primary" disabled={!name.trim()} onClick={createBoard}><GuiCopy id="copy0324.0" /></button></footer></section></div>}
+    {createOpen&&<div className="global-project-submodal-backdrop" onMouseDown={()=>setCreateOpen(false)}><section className="global-project-submodal global-project-board-create" role="dialog" aria-modal="true" aria-label="Créer un board" onMouseDown={event=>event.stopPropagation()}><header><div><span data-gui-copy="copy0320"><GuiCopy id="copy0320.0" /></span><h3 data-gui-copy="copy0321"><GuiCopy id="copy0321.0" /></h3></div><button data-gui-copy="copy0322" type="button" aria-label="Fermer" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0322.0" /></button></header><label data-gui-copy="copy1275"><GuiCopy id="copy1275.0" /><input autoFocus value={name} maxLength={120} placeholder="Ex. Étude du produit" onChange={event=>setName(event.target.value)}/></label><label data-gui-copy="copy1276"><GuiCopy id="copy1276.0" /><textarea value={summary} rows={4} maxLength={500} placeholder="Présentez brièvement l’objectif du board." onChange={event=>setSummary(event.target.value)}/></label><footer><button data-gui-copy="copy0323" type="button" onClick={()=>setCreateOpen(false)}><GuiCopy id="copy0323.0" /></button><button data-gui-copy="copy0324" type="button" className="primary" disabled={!name.trim()} onClick={()=>void createBoard()}><GuiCopy id="copy0324.0" /></button></footer></section></div>}
   </section>;
 }
 
 function GlobalProjectToolbox({project,projectId,currentUserId,tabs,canManage,canModify,canMove,canDelete,onCreateNote,onUpdateNote,onDeleteNote,onMoveNote}:{project:GlobalProject;projectId:string;currentUserId:string;tabs:string[];canManage:boolean;canModify:boolean;canMove:boolean;canDelete:boolean;onCreateNote:MvpSharedProps["onCreateGlobalNote"];onUpdateNote:MvpSharedProps["onUpdateGlobalNote"];onDeleteNote:MvpSharedProps["onDeleteGlobalNote"];onMoveNote:MvpSharedProps["onMoveGlobalNote"]}) {
   const [tool,setTool]=useState<"Checklist"|"Board"|"Bloc Note"|null>(null);
+  const pendingDestination=usePendingItemDestination();
+  useEffect(()=>{if(pendingDestination.item?.projectId===projectId&&pendingDestination.item.kind==="board")setTool("Board")},[pendingDestination.item,projectId]);
   const [readOnly,setReadOnly]=useState(false);
   useEffect(()=>setReadOnly(["localhost","127.0.0.1","::1"].includes(window.location.hostname)),[]);
   const [noteTitle,setNoteTitle]=useState("");
@@ -2336,7 +2370,7 @@ function GlobalProjectToolbox({project,projectId,currentUserId,tabs,canManage,ca
     }finally{setSaving(false)}
   };
   if(tool==="Checklist")return <section className="global-project-toolbox"><header><button data-gui-copy="copy0325" type="button" className="global-project-tool-back" onClick={()=>setTool(null)}><GuiCopy id="copy0325.0" /></button></header><MyPersonalChecklists projectId={projectId} readOnly={readOnly} showLegacy canCreate={canManage} canModify={canModify} canDelete={canDelete}/></section>;
-  if(tool==="Board")return <section className="global-project-toolbox"><header><button data-gui-copy="copy0326" type="button" className="global-project-tool-back" onClick={()=>setTool(null)}><GuiCopy id="copy0326.0" /></button></header><GlobalProjectBoard projectId={projectId}/></section>;
+  if(tool==="Board")return <section className="global-project-toolbox"><header><button data-gui-copy="copy0326" type="button" className="global-project-tool-back" onClick={()=>setTool(null)}><GuiCopy id="copy0326.0" /></button></header><GlobalProjectBoard projectId={projectId} userId={currentUserId} canModify={canModify}/></section>;
   if(tool==="Bloc Note")return <section className="global-project-toolbox global-project-note-tool">
     <header><button data-gui-copy="copy0327" type="button" className="global-project-tool-back" onClick={()=>setTool(null)}><GuiCopy id="copy0327.0" /></button><div><span data-gui-copy="copy0328"><GuiCopy id="copy0328.0" /></span><h3 data-gui-copy="copy0329"><GuiCopy id="copy0329.0" /></h3></div></header>
     <ProjectNotebooks projectId={projectId} currentUserId={currentUserId} readOnly={readOnly} canCreate={canManage} canModify={canModify} canDelete={canDelete}/>
@@ -2412,6 +2446,7 @@ function GlobalProjectChecklist({projectId,location,tabs,activeTabOnly=false}:{p
       <header><div><span data-gui-copy="copy0347"><GuiCopy id="copy0347.0" /></span><h3 data-gui-copy="copy0348"><GuiCopy id="copy0348.0" /></h3></div><button data-gui-copy="copy0349" type="button" className="primary" onClick={openNew}><GuiCopy id="copy0349.0" /></button></header>
       {checklists.length?<div className="global-project-checklist-card-grid">{checklists.map(checklist=>{const completed=checklist.items.filter(item=>item.done).length;const progress=checklist.items.length?Math.round(completed/checklist.items.length*100):0;return <article className="global-project-checklist-card" key={checklist.id}>
         <button type="button" className="global-project-checklist-card-open" onClick={()=>openEdit(checklist)}><i data-gui-copy="copy0350"><GuiCopy id="copy0350.0" /></i><span><small>CHECKLIST · {checklist.location}</small><strong>{checklist.name}</strong><em>{completed}/{checklist.items.length} validées</em></span></button>
+        <ItemEngagementButtons projectId="" kind="checklist" itemId={checklist.id} label={checklist.name} available={false}/>
         <details className="global-item-actions"><summary data-gui-copy="copy0351" aria-label={`Actions pour ${checklist.name}`} title="Actions"><GuiCopy id="copy0351.0" /></summary><div><button data-gui-copy="copy0352" type="button" onClick={()=>openEdit(checklist)}><GuiCopy id="copy0352.0" /></button><button data-gui-copy="copy0353" type="button" onClick={()=>deleteChecklist(checklist.id)}><GuiCopy id="copy0353.0" /></button></div></details>
         <div className="global-project-checklist-progress"><span style={{width:`${progress}%`}}></span></div>
         <div className="global-project-checklist-saved">{checklist.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} onChange={event=>setChecklists(current=>current.map(line=>line.id===checklist.id?{...line,items:line.items.map(saved=>saved.id===item.id?{...saved,done:event.target.checked}:saved)}:line))}/><span>{item.label}</span></label>)}</div>
@@ -2420,6 +2455,7 @@ function GlobalProjectChecklist({projectId,location,tabs,activeTabOnly=false}:{p
     {location!=="Boîte à outils"&&visible.length>0&&<section className="global-project-checklists-at-location">
       {visible.map(checklist=>{const completed=checklist.items.filter(item=>item.done).length;const progress=checklist.items.length?Math.round(completed/checklist.items.length*100):0;return <article className="global-project-checklist-card" key={checklist.id}>
         <button type="button" className="global-project-checklist-card-open" onClick={()=>openEdit(checklist)}><i data-gui-copy="copy0355"><GuiCopy id="copy0355.0" /></i><span><small data-gui-copy="copy0356"><GuiCopy id="copy0356.0" /></small><strong>{checklist.name}</strong><em>{completed}/{checklist.items.length} validées</em></span></button>
+        <ItemEngagementButtons projectId="" kind="checklist" itemId={checklist.id} label={checklist.name} available={false}/>
         <details className="global-item-actions"><summary data-gui-copy="copy0357" aria-label={`Actions pour ${checklist.name}`} title="Actions"><GuiCopy id="copy0357.0" /></summary><div><button data-gui-copy="copy0358" type="button" onClick={()=>openEdit(checklist)}><GuiCopy id="copy0358.0" /></button><button data-gui-copy="copy0359" type="button" onClick={()=>deleteChecklist(checklist.id)}><GuiCopy id="copy0359.0" /></button></div></details>
         <div className="global-project-checklist-progress"><span style={{width:`${progress}%`}}></span></div>
         <div className="global-project-checklist-saved">{checklist.items.map(item=><label key={item.id} className={item.done?"done":""}><input type="checkbox" checked={item.done} onChange={event=>setChecklists(current=>current.map(line=>line.id===checklist.id?{...line,items:line.items.map(saved=>saved.id===item.id?{...saved,done:event.target.checked}:saved)}:line))}/><span>{item.label}</span></label>)}</div>
@@ -2491,6 +2527,7 @@ function GlobalProjectDetailModal({
   globalTypography:GlobalTypography;
   onUpdateTypography:MvpSharedProps["onUpdateGlobalTypography"];
 }) {
+  const pendingDestination=usePendingItemDestination();
   const [currentTime,setCurrentTime]=useState(0);
   useEffect(()=>{
     const timeout=window.setTimeout(()=>setCurrentTime(Date.now()),0);
@@ -2562,6 +2599,17 @@ function GlobalProjectDetailModal({
   const selectedSubject=taskSubjects.find(subject=>subject.name.toLocaleLowerCase("fr")===selectedSubjectName?.toLocaleLowerCase("fr"))||null;
   const selectedSubjectTasks=selectedSubject?project.tasks.filter(task=>getTaskSubject(task).toLocaleLowerCase("fr")===selectedSubject.name.toLocaleLowerCase("fr")&&(taskFilter==="Tous"||(taskFilter==="À traiter"&&task.status==="todo")||(taskFilter==="En cours"&&task.status==="in_progress")||(taskFilter==="Traités"&&task.status==="done"))):[];
   const selectedTask=project.tasks.find(task=>task.id===selectedTaskId)||null;
+  useEffect(()=>{
+    const item=pendingDestination.item;
+    if(!item||item.projectId!==project.id)return;
+    if(item.kind==="task"&&project.tasks.some(task=>task.id===item.itemId)){
+      onTabChange("Tâches");setSelectedTaskId(item.itemId);
+    }else if(item.kind==="subject"){
+      const subject=project.taskSubjects.find(entry=>entry.id===item.itemId);
+      if(subject){onTabChange("Tâches");setSelectedSubjectName(subject.name);setTaskFilter("Tous")}
+    }else if(item.kind==="board"){onTabChange("Boîte à outils");return}
+    pendingDestination.consume?.();
+  },[pendingDestination.item,pendingDestination.consume,project,onTabChange]);
   const selectedSession=(project.sessions||[]).find(session=>session.id===selectedSessionId)||null;
   const projectNow=currentTime||Date.parse(project.createdAt);
   const canEditSessionReport=canModify&&project.status!=="archived"&&(!selectedSession?.reportStatus||selectedSession.reportStatus==="draft");
@@ -2716,7 +2764,7 @@ function GlobalProjectDetailModal({
                     <small>{formatDate(task.dueAt)}</small>
                   </button>
                   {canManage&&!task.assigneeUserId&&task.status!=="done"&&<button data-gui-copy="copy0389" type="button" className="global-project-task-claim" disabled={saving} onClick={()=>void onClaimTask(project.id,task.id)}><GuiCopy id="copy0389.0" /></button>}
-                  <GlobalItemMenu label={task.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"task",id:task.id,sourceProjectId:project.id,label:task.title})} onDelete={()=>void onDeleteTask(project.id,task.id)}/>
+                  <GlobalItemMenu label={task.title} engagement={{projectId:project.id,kind:"task",itemId:task.id}} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"task",id:task.id,sourceProjectId:project.id,label:task.title})} onDelete={()=>void onDeleteTask(project.id,task.id)}/>
                 </article>)}</div>:<p data-gui-copy="copy0390" className="global-project-overview-empty"><GuiCopy id="copy0390.0" /></p>}
               </section>
               <section className="global-project-overview-card global-project-overview-milestones">
@@ -2761,13 +2809,13 @@ function GlobalProjectDetailModal({
                     <span data-gui-copy="copy0430" className="global-project-task-tile-open"><GuiCopy id="copy0430.0" /></span>
                   </button>
                   {canManage&&!task.assigneeUserId&&task.status!=="done"&&<button data-gui-copy="copy0431" type="button" className="global-project-task-claim" disabled={saving} onClick={()=>void onClaimTask(project.id,task.id)}><GuiCopy id="copy0431.0" /></button>}
-                  <GlobalItemMenu label={task.title} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"task",id:task.id,sourceProjectId:project.id,label:task.title})} onDelete={()=>void onDeleteTask(project.id,task.id)}/>
+                  <GlobalItemMenu label={task.title} engagement={{projectId:project.id,kind:"task",itemId:task.id}} canMove={canMove} canDelete={canDelete} onMove={()=>setMoveRequest({kind:"task",id:task.id,sourceProjectId:project.id,label:task.title})} onDelete={()=>void onDeleteTask(project.id,task.id)}/>
                 </article>)}</div>:<div className="global-project-empty"><b data-gui-copy="copy0432"><GuiCopy id="copy0432.0" /></b><p data-gui-copy="copy0433">{taskFilter==="Tous"?<GuiCopy id="copy0433.0" />:<GuiCopy id="copy0433.1" />}</p>{canManage&&taskFilter==="Tous"&&<button data-gui-copy="copy0434" type="button" onClick={openNewTask}><GuiCopy id="copy0434.0" /></button>}</div>}
             </section>:taskSubjects.length?<div className="global-project-task-subject-grid">{taskSubjects.map(subject=>{
               const subjectTasks=project.tasks.filter(task=>getTaskSubject(task).toLocaleLowerCase("fr")===subject.name.toLocaleLowerCase("fr"));
               return <article className="global-project-task-subject-card" key={subject.id}>
                 <button type="button" className="global-project-task-subject-open" aria-label={`Ouvrir le volet ${subject.name}, ${subjectTasks.length} tâche${subjectTasks.length===1?"":"s"}`} onClick={()=>{setTaskFilter("Tous");setSelectedSubjectName(subject.name)}}><span data-gui-copy="copy0435"><GuiCopy id="copy0435.0" /></span><strong>{subject.name}</strong><small>{subjectTasks.length} tâche{subjectTasks.length===1?"":"s"}</small><em data-gui-copy="copy0436"><GuiCopy id="copy0436.0" /></em></button>
-                <GlobalItemMenu label={subject.name} canMove={canMove} canDelete={canDelete} deleteConfirmation={`Supprimer le volet « ${subject.name} » et ses ${subjectTasks.length} tâche${subjectTasks.length===1?"":"s"}, ainsi que leurs documents ? Cette action est irréversible.`} onMove={()=>setMoveRequest({kind:"subject",id:subject.id,sourceProjectId:project.id,label:subject.name})} onDelete={()=>void onDeleteTaskSubject(project.id,subject.id)}/>
+                <GlobalItemMenu label={subject.name} engagement={project.taskSubjects.some(item=>item.id===subject.id)?{projectId:project.id,kind:"subject",itemId:subject.id}:undefined} canMove={canMove} canDelete={canDelete} deleteConfirmation={`Supprimer le volet « ${subject.name} » et ses ${subjectTasks.length} tâche${subjectTasks.length===1?"":"s"}, ainsi que leurs documents ? Cette action est irréversible.`} onMove={()=>setMoveRequest({kind:"subject",id:subject.id,sourceProjectId:project.id,label:subject.name})} onDelete={()=>void onDeleteTaskSubject(project.id,subject.id)}/>
               </article>;
             })}</div>:<div className="global-project-empty"><b data-gui-copy="copy0437"><GuiCopy id="copy0437.0" /></b><p data-gui-copy="copy0438"><GuiCopy id="copy0438.0" /></p></div>}
           </section>}
@@ -3236,6 +3284,7 @@ function QuickAccessHome({ accesses, onNavigate, onRemove, copy }: {
   return <section className="freelance-quick-home admin-quick-home">
     <div><span data-gui-copy={copy.heading.split(".")[0]}><GuiCopy id={copy.heading} /></span><h3 data-gui-copy={copy.title.split(".")[0]}><GuiCopy id={copy.title} /></h3></div>
     <div className="freelance-quick-grid">
+      <PinnedItems/>
       {accesses.map(access => <div className="quick-card-wrap" key={access}>
         <button type="button" onClick={() => onNavigate(access)}><i data-gui-copy={copy.icon.split(".")[0]}><GuiCopy id={copy.icon} /></i><b>{access}</b><small data-gui-copy={copy.open.split(".")[0]}><GuiCopy id={copy.open} /></small></button>
         <button type="button" data-gui-copy={copy.remove.split(".")[0]} className="quick-remove" aria-label={`Supprimer ${access}`} onClick={() => onRemove(access)}><GuiCopy id={copy.remove} /></button>
@@ -7645,6 +7694,7 @@ function Application() {
     setNoticeOpen(false);
   };
   return (
+    <ItemEngagementProvider key={currentUser.id} enabled={process.env.NEXT_PUBLIC_ITEM_ENGAGEMENT_ENABLED==="true"} onOpenProject={projectId=>{setRequestedGlobalProjectId(projectId);setActive("Projets")}}>
     <main className="app-shell" style={{ "--accent": accent } as React.CSSProperties}>
       {canUseLocalEditor && (
         <section className="local-editor-bar" aria-label="Mode édition local">
@@ -8032,5 +8082,6 @@ function Application() {
         </div>
       )}
     </main>
+    </ItemEngagementProvider>
   );
 }

@@ -43,6 +43,8 @@ Sur l’écran de connexion et dans les espaces connectés, le bouton local « M
 
 L’accueil affiche les notifications personnelles persistantes, actualisées toutes les 30 secondes. Les rappels de séance sont créés à la planification et deviennent visibles une heure avant le début. La lecture ne peut pas être enregistrée dans le mode local en lecture seule. La migration `0014_notification_reminders.sql`, à appliquer après les migrations précédentes, ajoute les rappels pour les séances déjà planifiées.
 
+Le calendrier permet de créer des événements personnels privés, avec heure et description facultatives. La répétition peut être quotidienne (tous les 1 à 6 jours), hebdomadaire, toutes les deux semaines ou mensuelle, avec une date de fin facultative. Pour un jour absent d'un mois, la répétition mensuelle utilise son dernier jour. L'heure indiquée reste une heure civile, sans conversion de fuseau. Avant déploiement, appliquer manuellement les migrations précédentes puis `supabase/migrations/0024_personal_calendar.sql` (ou `drizzle/0024_personal_calendar.sql` pour SQLite). Le mode local protégé en lecture seule refuse les créations.
+
 Les accueils Admin métier, Freelance et Mandataire reprennent les accès rapides de l’accueil Admin Eurêka avec les sections propres à chaque rôle. Les raccourcis retirés réapparaissent au rechargement de la page.
 
 « Mes tâches » regroupe les tâches attribuées à l’utilisateur par projet puis par volet. Dans un volet, les filtres par statut et le détail des tâches restent disponibles.
