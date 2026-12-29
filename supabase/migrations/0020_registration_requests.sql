@@ -12,16 +12,17 @@ CREATE TABLE IF NOT EXISTS registration_requests (
     requested_role TEXT NOT NULL
         CHECK (requested_role IN ('freelance', 'mandataire')),
 
-    status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (
-            status IN (
-                'pending',
-                'needs_information',
-                'accepted',
-                'rejected',
-                'withdrawn'
-            )
-        ),
+ status TEXT NOT NULL DEFAULT 'draft'
+    CHECK (
+        status IN (
+            'draft',
+            'pending',
+            'needs_information',
+            'accepted',
+            'rejected',
+            'withdrawn'
+        )
+    ),
 
     company_name TEXT,
     professional_status TEXT,
