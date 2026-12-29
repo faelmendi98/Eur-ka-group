@@ -15,9 +15,10 @@ export type CalendarEvent = {
   title: string;
   projectTitle: string;
   projectId?: string;
-  kind: "session" | "task" | "milestone";
+  kind: "session" | "task" | "milestone" | "personal";
   date: string;
   time?: string;
+  description?: string;
   cancelled?: boolean;
 };
 

@@ -1,5 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { canUploadProjectArea, classRank, invoiceTransitionAllowed, isMissionEligible } from "./policy.ts";
+import { createItemEngagement, handleItemEngagementRequest, type EngagementDependencies, type ItemRef } from "./item-engagement.ts";
+import { createSharedBoardsHttpHandler } from "./shared-boards-http.ts";
+import { parsePersonalCalendarDraft, type PersonalCalendarEvent, type PersonalCalendarRepeat } from "../shared/personal-calendar.ts";
 
 export interface V1Env {
   DB: D1Database;
@@ -9,6 +12,9 @@ export interface V1Env {
   OWNER_BOOTSTRAP_TOKEN?: string;
   EUREKA_TEST_MODE?: string;
   EUREKA_LOCAL_READ_ONLY?: string;
+  ITEM_ENGAGEMENT_ENABLED?: string;
+  SHARED_BOARDS_ENABLED?: string;
+  DB_DIALECT?: "sqlite" | "postgres";
 }
 
 type Role = "freelance" | "mandataire" | "admin_metier" | "admin_eureka";
@@ -223,6 +229,16 @@ async function sessionSummary(env:V1Env,auth:Auth){
   return {currentUser:{id:auth.id,email:auth.email,eurekaEmail:ownEurekaEmail,name:auth.name,globalAdmin:auth.globalAdmin},memberships:ownMemberships,trades,membershipRequests,pendingAdminInvitation:pendingAdmin};
 }
 
+function visibleGlobalProjectsScope(auth:Auth,alias:string,includePending:boolean){
+  const tradeProject=`EXISTS (SELECT 1 FROM projects tp WHERE tp.id=${alias}.id)`;
+  if(auth.globalAdmin)return {sql:`NOT ${tradeProject} AND (${alias}.is_example=0 OR ${alias}.created_by=?)`,bindings:[auth.id]};
+  const participantStatus=includePending?"":" AND participant.status='accepted'";
+  return {
+    sql:`((NOT ${tradeProject} AND (${alias}.created_by=? OR EXISTS (SELECT 1 FROM global_project_participants participant WHERE participant.project_id=${alias}.id AND participant.user_id=?${participantStatus}))) OR EXISTS (SELECT 1 FROM projects tp JOIN trade_memberships tm ON tm.trade_id=tp.trade_id AND tm.user_id=? AND tm.status='active' WHERE tp.id=${alias}.id AND (tm.role IN ('admin_metier','specialiste_metier') OR (tm.role='mandataire' AND tm.id=tp.mandataire_membership_id) OR (tm.role='freelance' AND tm.id=tp.freelancer_membership_id))))`,
+    bindings:[auth.id,auth.id,auth.id],
+  };
+}
+
 async function sessionState(env: V1Env, auth: Auth) {
   const queryRows=async<T,>(statement:string,bindings:unknown[]=[]):Promise<T[]>=>(await env.DB.prepare(statement).bind(...bindings).all<T>()).results;
   const queryFirst=async<T,>(statement:string,bindings:unknown[]=[]):Promise<T|null>=>env.DB.prepare(statement).bind(...bindings).first<T>();
@@ -232,6 +248,7 @@ async function sessionState(env: V1Env, auth: Auth) {
   ]);
   const ownEurekaEmail=await ensureEurekaEmail(env,auth.id,auth.name,ownUser?.eureka_email);
   const tradeIds = auth.globalAdmin ? [] : ownMemberships.map(m=>m.trade_id);
+  const globalProjectScope=visibleGlobalProjectsScope(auth,"gp",true);
   const where = auth.globalAdmin ? "1=1" : tradeIds.length ? `id IN (${tradeIds.map(()=>"?").join(",")})` : "0=1";
   const [trades,loadedUsers,loadedRequests,pendingAdmin,adminInvitations,notifications,globalProjects]=await Promise.all([
     ownMemberships.length||auth.globalAdmin
@@ -254,9 +271,7 @@ async function sessionState(env: V1Env, auth: Auth) {
       ?queryRows<Record<string,unknown>>("SELECT ai.id,ai.display_name,ai.email,CASE WHEN ai.role='specialiste_metier' THEN 'admin_metier' ELSE ai.role END role,ai.trade_id,t.name trade_name,ai.status,ai.created_at,COALESCE((SELECT u.id FROM users u WHERE ai.email IS NOT NULL AND u.email=ai.email COLLATE NOCASE LIMIT 1),(SELECT u.id FROM users u WHERE lower(trim(u.display_name))=lower(trim(ai.display_name)) AND (SELECT COUNT(*) FROM users ux WHERE lower(trim(ux.display_name))=lower(trim(ai.display_name)))=1 LIMIT 1)) account_user_id FROM admin_invitations ai LEFT JOIN trades t ON t.id=ai.trade_id WHERE ai.status IN ('pending','awaiting_email') ORDER BY ai.created_at DESC")
       :Promise.resolve([]),
     queryRows<Record<string,unknown>>("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? AND (kind!='global_session_reminder' OR created_at<=?) ORDER BY created_at DESC",[auth.id,now()]),
-    auth.globalAdmin
-      ?queryRows<Record<string,unknown>>("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.is_example=0 OR gp.created_by=? ORDER BY gp.created_at DESC",[auth.id])
-      :queryRows<Record<string,unknown>>("SELECT gp.*,u.display_name creator_name FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE gp.created_by=? OR EXISTS (SELECT 1 FROM global_project_participants gpp WHERE gpp.project_id=gp.id AND gpp.user_id=?) ORDER BY gp.created_at DESC",[auth.id,auth.id]),
+    queryRows<Record<string,unknown>>(`SELECT gp.*,u.display_name creator_name,CASE WHEN EXISTS (SELECT 1 FROM projects tp JOIN trade_memberships tm ON tm.trade_id=tp.trade_id WHERE tp.id=gp.id AND tm.user_id=? AND tm.status='active' AND tm.role IN ('admin_metier','specialiste_metier')) THEN 1 ELSE 0 END trade_admin FROM global_projects gp JOIN users u ON u.id=gp.created_by WHERE ${globalProjectScope.sql} ORDER BY gp.created_at DESC`,[auth.id,...globalProjectScope.bindings]),
   ]);
   let users:unknown[]=loadedUsers;
   let requests=loadedRequests;
@@ -325,7 +340,7 @@ async function sessionState(env: V1Env, auth: Auth) {
     project.sessions=sessions;
     project.time_entries=timeEntriesByProject.get(projectId)||[];
     project.overview_preferences=preferencesByProject.get(projectId)?.[0]?.widget_order||"";
-    project.my_status=project.created_by===auth.id?"accepted":participants.find(participant=>participant.user_id===auth.id)?.status||null;
+    project.my_status=project.created_by===auth.id||project.trade_admin?"accepted":participants.find(participant=>participant.user_id===auth.id)?.status||null;
     project.milestones=milestonesByProject.get(projectId)||[];
     project.notes=notesByProject.get(projectId)||[];
     const subjects=subjectsByProject.get(projectId)||[];
@@ -366,6 +381,7 @@ async function sessionState(env: V1Env, auth: Auth) {
   let missions=missionRows as Record<string,unknown>[];
   let applications=applicationRows as Record<string,unknown>[];
   let projects=projectRows as Record<string,unknown>[];
+  if(auth.globalAdmin)projects=[];
   let invoices=invoiceRows as Record<string,unknown>[];
   let tradeSettings=tradeSettingRows as Record<string,unknown>[];
   let milestones=milestoneResults as Record<string,unknown>[];
@@ -393,7 +409,7 @@ async function sessionState(env: V1Env, auth: Auth) {
   }
   const visibleProjectIds=new Set(projects.map((project:any)=>project.id));milestones=milestones.filter((milestone:any)=>visibleProjectIds.has(milestone.project_id));
   const personalChecklists=(await env.DB.prepare("SELECT id,source_project_id,source_project_title,name,items_json,created_at FROM personal_project_checklists WHERE owner_user_id=? ORDER BY created_at DESC").bind(auth.id).all<Record<string,unknown>>()).results.map(row=>({...row,items:typeof row.items_json==="string"?JSON.parse(String(row.items_json)):[]}));
-  return { currentUser:{ id:auth.id,email:auth.email,eurekaEmail:ownEurekaEmail,name:auth.name,globalAdmin:auth.globalAdmin }, memberships:ownMemberships,trades,users,membershipRequests:requests,pendingAdminInvitation:pendingAdmin,adminInvitations,quoteRequests:quoteRequests,quotes,missions,applications,projects,milestones,invoices,tradeSettings,shareFolders,shareDocuments,workflowDocuments,notifications,globalProjects,globalNotes,personalChecklists,globalTypography:typography };
+  return { currentUser:{ id:auth.id,email:auth.email,eurekaEmail:ownEurekaEmail,name:auth.name,globalAdmin:auth.globalAdmin }, memberships:ownMemberships,trades,users,membershipRequests:requests,pendingAdminInvitation:pendingAdmin,adminInvitations,quoteRequests:quoteRequests,quotes,missions,applications,projects,milestones,invoices,tradeSettings,shareFolders,shareDocuments,workflowDocuments,notifications,globalProjects,globalNotes:globalNotes.filter(note=>!note.project_id||projectIds.includes(String(note.project_id))),personalChecklists,globalTypography:typography };
 }
 
 type CommissionSettings = { eurekaBasisPoints: number | null; tradeBasisPoints: Record<string, number> };
@@ -733,11 +749,13 @@ async function handleAssignment(request: Request, env: V1Env, auth: Auth, missio
 
 async function projectAccess(env: V1Env, auth: Auth, projectId: string) {
   const project=await env.DB.prepare("SELECT * FROM projects WHERE id=?").bind(projectId).first<Record<string,unknown>>();if(!project)return null;
-  if(auth.globalAdmin)return project;const member=await membership(env,auth.id,String(project.trade_id));if(!member)return null;
-  if(member.role==="admin_metier")return project;
-  if(member.role==="freelance"&&member.id===project.freelancer_membership_id)return project;
-  if(member.role==="mandataire"&&member.id===project.mandataire_membership_id)return project;
-  return null;
+  if(auth.globalAdmin)return null;
+  const members=await memberships(env,auth.id);
+  return members.some(member=>member.trade_id===project.trade_id&&(
+    member.role==="admin_metier"||member.role==="specialiste_metier"||
+    (member.role==="freelance"&&member.id===project.freelancer_membership_id)||
+    (member.role==="mandataire"&&member.id===project.mandataire_membership_id)
+  ))?project:null;
 }
 
 async function handleProjectAction(request: Request, env: V1Env, auth: Auth, projectId: string, action: string) {
@@ -772,11 +790,11 @@ async function handleMilestones(request:Request,env:V1Env,auth:Auth,projectId?:s
 }
 
 async function documentAllowed(env: V1Env, auth: Auth, doc: Record<string,unknown>) {
+  if(doc.project_id)return Boolean(await projectAccess(env,auth,String(doc.project_id)));
   if(auth.globalAdmin)return true;const member=await membership(env,auth.id,String(doc.trade_id));if(!member)return false;
   if(member.role==="admin_metier")return true;
   if(doc.visibility==="trade_freelance")return member.role==="freelance";
   if(doc.visibility==="trade_mandataire")return member.role==="mandataire";
-  if(doc.project_id)return Boolean(await projectAccess(env,auth,String(doc.project_id)));
   if(doc.membership_request_id){const req=await env.DB.prepare("SELECT user_id FROM membership_requests WHERE id=?").bind(doc.membership_request_id).first<{user_id:string}>();return req?.user_id===auth.id;}
   if(doc.visibility==="quote_parties"){const q=doc.quote_request_id?await env.DB.prepare("SELECT tm.user_id FROM quote_requests qr JOIN trade_memberships tm ON tm.id=qr.mandataire_membership_id WHERE qr.id=?").bind(doc.quote_request_id).first<{user_id:string}>():await env.DB.prepare("SELECT tm.user_id FROM quotes q JOIN quote_requests qr ON qr.id=q.quote_request_id JOIN trade_memberships tm ON tm.id=qr.mandataire_membership_id WHERE q.id=?").bind(doc.quote_id).first<{user_id:string}>();return q?.user_id===auth.id;}
   return false;
@@ -788,7 +806,7 @@ async function handleDocuments(request: Request, env: V1Env, auth: Auth, documen
     const object=await env.BUCKET.get(String(doc.storage_key));if(!object)return fail("Document introuvable.",404,"missing_object");const headers=new Headers();headers.set("content-type",String(doc.mime_type));headers.set("content-length",String(doc.size_bytes));headers.set("content-disposition",`attachment; filename*=UTF-8''${encodeURIComponent(String(doc.original_name))}`);headers.set("cache-control","private, no-store");headers.set("x-content-type-options","nosniff");return new Response(object.body,{headers});
   }
   if(request.method==="DELETE"&&documentId){
-    const doc=await env.DB.prepare("SELECT * FROM documents WHERE id=? AND status='active'").bind(documentId).first<Record<string,unknown>>();if(!doc)return fail("Document introuvable.",404);const member=await requireTradeRole(env,auth,String(doc.trade_id),["admin_metier"]);if(!member&&doc.owner_user_id!==auth.id)return fail("Accès refusé.",403);await env.DB.prepare("UPDATE documents SET status='archived',archived_at=?,updated_at=? WHERE id=?").bind(now(),now(),documentId).run();await audit(env,auth,"document.archived","document",documentId,String(doc.trade_id));return reply({id:documentId,status:"archived"});
+    const doc=await env.DB.prepare("SELECT * FROM documents WHERE id=? AND status='active'").bind(documentId).first<Record<string,unknown>>();if(!doc||doc.project_id&&!await projectAccess(env,auth,String(doc.project_id)))return fail("Document introuvable.",404);const member=await requireTradeRole(env,auth,String(doc.trade_id),["admin_metier"]);if(!member&&doc.owner_user_id!==auth.id)return fail("Accès refusé.",403);await env.DB.prepare("UPDATE documents SET status='archived',archived_at=?,updated_at=? WHERE id=?").bind(now(),now(),documentId).run();await audit(env,auth,"document.archived","document",documentId,String(doc.trade_id));return reply({id:documentId,status:"archived"});
   }
   if(request.method==="GET"){
     const url=new URL(request.url);const tradeId=cleanText(url.searchParams.get("tradeId"),80);const projectId=cleanText(url.searchParams.get("projectId"),100);const area=cleanText(url.searchParams.get("area"),40);if(!tradeId)return fail("Métier obligatoire.",400);
@@ -812,6 +830,7 @@ async function handleGlobalMilestoneUpdate(request:Request,env:V1Env,auth:Auth,m
   if(request.method!=="PATCH")return fail("Méthode non autorisée.",405);
   const milestone=await env.DB.prepare("SELECT m.id,m.project_id,m.title,m.due_at,gp.created_by FROM global_project_milestones m JOIN global_projects gp ON gp.id=m.project_id WHERE m.id=?").bind(milestoneId).first<{id:string;project_id:string;title:string;due_at:string|null;created_by:string}>();
   if(!milestone)return fail("Jalon introuvable.",404);
+  if(!await globalProjectContributor(env,auth,milestone.project_id))return fail("Projet introuvable ou inaccessible.",404);
   if(!auth.globalAdmin&&milestone.created_by!==auth.id)return fail("Seul le créateur du projet peut modifier les jalons.",403,"project_admin_required");
   const input=await body(request);
   const title=cleanText(input?.title,160);
@@ -823,16 +842,99 @@ async function handleGlobalMilestoneUpdate(request:Request,env:V1Env,auth:Auth,m
 }
 
 async function handleNotifications(request: Request, env: V1Env, auth: Auth, notificationId?: string) {
-  if(request.method==="GET")return reply({notifications:(await env.DB.prepare("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? AND (kind!='global_session_reminder' OR created_at<=?) ORDER BY created_at DESC").bind(auth.id,now()).all()).results});
+  const prefix="item-engagement:";
+  if(request.method==="GET"){
+    const existing=(await env.DB.prepare("SELECT id,kind,title,message,target_path,read_at,created_at FROM notifications WHERE user_id=? AND (kind!='global_session_reminder' OR created_at<=?) ORDER BY created_at DESC").bind(auth.id,now()).all<Record<string,unknown>>()).results;
+    if(env.ITEM_ENGAGEMENT_ENABLED!=="true")return reply({notifications:existing});
+    const service=createItemEngagement(itemEngagementDependencies(env));
+    const engagement=(await service.listNotifications(auth.id)).map(notification=>({
+      id:prefix+encodeURIComponent(notification.eventId),kind:"item_engagement",title:"Activité du projet",
+      message:notification.message,target_path:`/global-projects/${encodeURIComponent(notification.item.projectId)}`,
+      read_at:notification.readAt,created_at:notification.availableAt,
+    }));
+    return reply({notifications:[...existing,...engagement].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))});
+  }
+  if(env.ITEM_ENGAGEMENT_ENABLED==="true"&&request.method==="PATCH"&&notificationId?.startsWith(prefix)){
+    const service=createItemEngagement(itemEngagementDependencies(env));
+    let eventId:string;
+    try{eventId=decodeURIComponent(notificationId.slice(prefix.length));}catch{return fail("Notification introuvable.",404);}
+    try{await service.markNotificationRead(auth.id,eventId);}catch(error){if(error instanceof Error&&(error.message==="not_found"||error.message==="invalid_input"))return fail("Notification introuvable.",404);throw error;}
+    return reply({id:notificationId,read:true});
+  }
   if(request.method==="PATCH"&&notificationId){const current=now();const result=await env.DB.prepare("UPDATE notifications SET read_at=COALESCE(read_at,?) WHERE id=? AND user_id=? AND (kind!='global_session_reminder' OR created_at<=?)").bind(current,notificationId,auth.id,current).run();if(!result.meta.changes)return fail("Notification introuvable.",404);return reply({id:notificationId,read:true});}return fail("Méthode non autorisée.",405);
+}
+
+type PersonalCalendarRow = {
+  id: string; title: string; description: string; start_date: string; start_time: string | null;
+  repeat_rule: PersonalCalendarRepeat; until_date: string | null;
+};
+function personalCalendarEvent(row: PersonalCalendarRow): PersonalCalendarEvent {
+  return { id: row.id, title: row.title, description: row.description, startDate: row.start_date, startTime: row.start_time, repeat: row.repeat_rule, untilDate: row.until_date };
+}
+async function handlePersonalCalendar(request: Request, env: V1Env, auth: Auth) {
+  const columns = "id,title,description,start_date,start_time,repeat_rule,until_date";
+  if (request.method === "GET") {
+    const rows = (await env.DB.prepare(`SELECT ${columns} FROM personal_calendar_events WHERE user_id=? ORDER BY start_date,start_time,id`).bind(auth.id).all<PersonalCalendarRow>()).results;
+    return reply({ events: rows.map(personalCalendarEvent) });
+  }
+  if (request.method === "POST") {
+    if (env.EUREKA_LOCAL_READ_ONLY === "true") return fail("Les écritures sont désactivées en mode local.",403,"local_read_only");
+    const input = await body(request);
+    const draft = parsePersonalCalendarDraft(input);
+    if (!draft || typeof input?.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(input.requestId)) {
+      return fail("Vérifiez le titre, la date, l’heure et la récurrence.",400,"invalid_calendar_event");
+    }
+    const eventId = `calendar_${input.requestId.toLowerCase()}`;
+    await env.DB.prepare("INSERT INTO personal_calendar_events (id,user_id,title,description,start_date,start_time,repeat_rule,until_date) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING")
+      .bind(eventId,auth.id,draft.title,draft.description,draft.startDate,draft.startTime,draft.repeat,draft.untilDate).run();
+    const row = await env.DB.prepare(`SELECT ${columns} FROM personal_calendar_events WHERE id=? AND user_id=?`).bind(eventId,auth.id).first<PersonalCalendarRow>();
+    if (!row) return fail("Cet identifiant d’événement est déjà utilisé.",409,"calendar_event_conflict");
+    const event = personalCalendarEvent(row);
+    if (event.title!==draft.title || event.description!==draft.description || event.startDate!==draft.startDate || event.startTime!==draft.startTime || event.repeat!==draft.repeat || event.untilDate!==draft.untilDate) {
+      return fail("Cet événement a déjà été enregistré avec d’autres informations.",409,"calendar_event_conflict");
+    }
+    return reply({ event },201);
+  }
+  return fail("Méthode non autorisée.",405);
 }
 
 async function globalProjectContributor(env:V1Env,auth:Auth,projectId:string){
   const project=await env.DB.prepare("SELECT id,title,created_by,status FROM global_projects WHERE id=?").bind(projectId).first<Record<string,unknown>>();
   if(!project)return null;
+  const tradeProject=await env.DB.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first();
+  if(tradeProject)return await projectAccess(env,auth,projectId)?project:null;
   if(auth.globalAdmin||project.created_by===auth.id)return project;
   const participant=await env.DB.prepare("SELECT status FROM global_project_participants WHERE project_id=? AND user_id=?").bind(projectId,auth.id).first<{status:string}>();
   return participant?.status==="accepted"?project:null;
+}
+
+function itemEngagementDependencies(env:V1Env):EngagementDependencies & {getLabel:(userId:string,item:ItemRef)=>Promise<string>} {
+  const db={
+    async all<T>(sql:string,values:(string|number|null)[]):Promise<T[]>{return (await env.DB.prepare(sql).bind(...values).all<T>()).results;},
+    async run(sql:string,values:(string|number|null)[]){await env.DB.prepare(sql).bind(...values).run();},
+  };
+  async function accessibleItem(userId:string,item:ItemRef){
+    const user=await env.DB.prepare("SELECT id,auth_subject,email,display_name,status FROM users WHERE id=?").bind(userId).first<{id:string;auth_subject:string;email:string;display_name:string;status:string}>();
+    if(!user||user.status!=="active")return null;
+    const role=await env.DB.prepare("SELECT 1 ok FROM global_roles WHERE user_id=? AND role='admin_eureka'").bind(userId).first();
+    const project=await globalProjectContributor(env,{id:user.id,subject:user.auth_subject,email:user.email,name:user.display_name,globalAdmin:Boolean(role)},item.projectId);
+    if(!project)return null;
+    if(item.kind==="project"&&item.id===item.projectId)return String(project.title);
+    if(item.kind==="task")return (await env.DB.prepare("SELECT title FROM global_project_tasks WHERE id=? AND project_id=?").bind(item.id,item.projectId).first<{title:string}>())?.title||null;
+    if(item.kind==="subject")return (await env.DB.prepare("SELECT name FROM global_project_task_subjects WHERE id=? AND project_id=?").bind(item.id,item.projectId).first<{name:string}>())?.name||null;
+    if(item.kind==="board"&&env.SHARED_BOARDS_ENABLED==="true"){
+      const row=await env.DB.prepare("SELECT content_json FROM shared_boards WHERE id=? AND project_id=? AND deleted=0").bind(item.id,item.projectId).first<{content_json:string}>();
+      if(!row)return null;
+      const value:unknown=JSON.parse(row.content_json);
+      return value&&typeof value==="object"&&"name" in value&&typeof value.name==="string"&&value.name.trim()?value.name:null;
+    }
+    return null;
+  }
+  return {
+    db,
+    canAccess:async(userId,item)=>Boolean(await accessibleItem(userId,item)),
+    getLabel:async(userId,item)=>{const label=await accessibleItem(userId,item);if(!label)throw new Error("not_found");return label;},
+  };
 }
 
 async function globalProjectPermission(env:V1Env,auth:Auth,projectId:string,action:"modify"|"delete"){
@@ -1178,6 +1280,10 @@ async function handleGlobalProjectDocuments(request:Request,env:V1Env,auth:Auth,
 }
 
 async function handleGlobalProjects(request:Request,env:V1Env,auth:Auth,projectId?:string,action?:string,taskId?:string,taskAction?:string){
+  if(projectId){
+    const tradeProject=await env.DB.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first();
+    if(tradeProject&&!await projectAccess(env,auth,projectId))return fail("Projet introuvable ou inaccessible.",404);
+  }
   if(projectId&&action==="checklists"&&taskId&&taskAction==="uses"){
     const project=await globalProjectContributor(env,auth,projectId);
     if(!project)return fail("Projet introuvable ou inaccessible.",404);
@@ -1947,6 +2053,7 @@ async function handleUserDelete(request:Request,env:V1Env,auth:Auth,userId:strin
 export async function handleV1Api(request: Request, env: V1Env): Promise<Response> {
   try {
     const url=new URL(request.url);const parts=url.pathname.split("/").filter(Boolean).slice(2);
+    if(parts[0]==="item-engagement"&&env.ITEM_ENGAGEMENT_ENABLED!=="true")return fail("Route introuvable.",404);
     if(parts[0]==="legal"&&request.method==="GET")return reply({documents:(await env.DB.prepare("SELECT kind,title,content,status,updated_at FROM legal_documents ORDER BY title").all()).results});
     if(parts[0]==="public"&&parts[1]==="trades"&&request.method==="GET")return reply({trades:(await env.DB.prepare("SELECT id,name FROM trades WHERE status='active' ORDER BY name").all()).results});
     if(parts[0]==="auth"&&parts[1])return handleAuth(request,env,parts[1]);
@@ -1956,6 +2063,8 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
       await env.DB.prepare("UPDATE trade_memberships SET status='active',suspended_until=NULL,updated_at=? WHERE user_id=? AND status='suspended' AND suspended_until IS NOT NULL AND suspended_until<=?").bind(currentTime,auth.id,currentTime).run();
     }
     if(!sameOrigin(request)&&["POST","PATCH","PUT","DELETE"].includes(request.method))return fail("Origine de la requête refusée.",403,"csrf_rejected");
+    if(parts[0]==="personal-calendar"&&!parts[1])return handlePersonalCalendar(request,env,auth);
+    if(parts[0]==="item-engagement"&&!parts[1])return handleItemEngagementRequest(request,auth.id,itemEngagementDependencies(env));
     if(parts[0]==="session"&&request.method==="GET"&&parts[1]==="summary")return reply(await sessionSummary(env,auth));
     if(parts[0]==="session"&&request.method==="GET"&&(parts[1]==="details"||!parts[1]))return reply(await sessionState(env,auth));
     if(parts[0]==="site-settings"&&parts[1]==="typography")return handleGlobalTypography(request,env,auth);
@@ -1973,8 +2082,7 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
     if(parts[0]==="global-notes"&&parts[1])return updateGlobalProjectNote(request,env,auth,parts[1]);
     if(parts[0]==="global-notes")return createGlobalProjectNote(request,env,auth);
     if(parts[0]==="project-tools"&&request.method==="GET"){
-      const scope=auth.globalAdmin?"(p.is_example=0 OR p.created_by=?)":"(p.created_by=? OR EXISTS (SELECT 1 FROM global_project_participants participant WHERE participant.project_id=p.id AND participant.user_id=? AND participant.status='accepted'))";
-      const bindings=auth.globalAdmin?[auth.id]:[auth.id,auth.id];
+      const {sql:scope,bindings}=visibleGlobalProjectsScope(auth,"p",false);
       const [notebooks,checklists]=await Promise.all([
         env.DB.prepare(`SELECT n.id,n.name,p.id project_id,p.title project_title FROM global_project_notebooks n JOIN global_projects p ON p.id=n.project_id WHERE ${scope} ORDER BY p.title,n.name,n.id`).bind(...bindings).all(),
         env.DB.prepare(`SELECT c.id,c.name,p.id project_id,p.title project_title FROM global_project_checklists c JOIN global_projects p ON p.id=c.project_id WHERE ${scope} ORDER BY p.title,c.name,c.id`).bind(...bindings).all(),
@@ -2007,6 +2115,25 @@ export async function handleV1Api(request: Request, env: V1Env): Promise<Respons
       return fail("Méthode non autorisée.",405);
     }
     if(parts[0]==="checklist-uses"&&parts[1])return handleChecklistUse(request,env,auth,parts[1]);
+    if(parts[0]==="global-projects"&&parts[1]&&parts[2]==="boards"){
+      if(env.SHARED_BOARDS_ENABLED!=="true")return fail("Route introuvable.",404);
+      const handler=createSharedBoardsHttpHandler({
+        dialect:env.DB_DIALECT||"sqlite",
+        db:{
+          async first<T>(sql:string,values:(string|number)[]):Promise<T|null>{return env.DB.prepare(sql).bind(...values).first<T>();},
+          async all<T>(sql:string,values:(string|number)[]):Promise<T[]>{return (await env.DB.prepare(sql).bind(...values).all<T>()).results;},
+        },
+        authenticate:async()=>auth.id,
+        allowMutation:async()=>env.EUREKA_LOCAL_READ_ONLY!=="true"&&sameOrigin(request),
+        authorize:async(_userId,projectId,access)=>{
+          const project=await globalProjectContributor(env,auth,projectId);
+          if(!project)return false;
+          if(access==="read")return true;
+          return project.status!=="archived"&&Boolean(await globalProjectPermission(env,auth,projectId,"modify"));
+        },
+      });
+      return await handler(request)||fail("Route introuvable.",404);
+    }
     if(parts[0]==="global-projects")return handleGlobalProjects(request,env,auth,parts[1],parts[2],parts[3],parts[4]);
     if(parts[0]==="global-project-documents")return handleGlobalTaskDocument(request,env,auth,parts[1],parts[2]);
     if(parts[0]==="global-project-task-documents")return handleGlobalTaskDocument(request,env,auth,parts[1],parts[2]);

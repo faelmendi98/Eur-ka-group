@@ -134,6 +134,9 @@ export async function handleSupabaseV1(request, { sql, authUserId, baseUrl, serv
     BUCKET: createSupabaseBucket({ baseUrl, serviceKey, fetchImpl }),
     AUTH_USER_ID: authUserId,
     EUREKA_LOCAL_READ_ONLY: readOnly ? "true" : undefined,
+    ITEM_ENGAGEMENT_ENABLED: process.env.ITEM_ENGAGEMENT_ENABLED,
+    SHARED_BOARDS_ENABLED: process.env.SHARED_BOARDS_ENABLED,
+    DB_DIALECT: "postgres",
   };
   return handleV1Api(request, env);
 }
