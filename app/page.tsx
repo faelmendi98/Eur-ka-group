@@ -1715,6 +1715,9 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
       uploaded_at: string;
     }>
   >([]);
+  const [draftCV, setDraftCV] = useState<File | null>(null);
+
+  const [draftDocuments, setDraftDocuments] = useState<File[]>([]);
   useEffect(() => {
     if (!selectedRegistrationId || status !== "no-access") {
       setRegistrationDocuments([]);
@@ -2023,6 +2026,100 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
       setSending(false);
     }
   };
+  const uploadDraftDocuments = async () => {
+  if (!selectedRegistrationId) {
+    setFeedback("Aucun brouillon sélectionné.");
+    return;
+  }
+
+  if (!draftCV && draftDocuments.length === 0) {
+    setFeedback("Sélectionnez au moins un document.");
+    return;
+  }
+
+  setSending(true);
+  setFeedback("");
+
+  try {
+    const uploadFile = async (
+      file: File,
+      documentType: "cv" | "diploma" | "professional_proof"
+    ) => {
+      const form = new FormData();
+
+      form.set("registrationRequestId", selectedRegistrationId);
+      form.set("documentType", documentType);
+      form.set("file", file);
+
+      const response = await fetch(
+        "/api/v1/registration-documents",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          body: form
+        }
+      );
+
+      const result = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(
+          result.error || "Impossible d'envoyer le document."
+        );
+      }
+    };
+
+    if (draftCV) {
+      await uploadFile(draftCV, "cv");
+    }
+
+    for (const document of draftDocuments) {
+      await uploadFile(
+        document,
+        requestedRole === "freelance"
+          ? "diploma"
+          : "professional_proof"
+      );
+    }
+
+    const refreshResponse = await fetch(
+      `/api/v1/registration-documents?registrationRequestId=${encodeURIComponent(
+        selectedRegistrationId
+      )}`,
+      {
+        method: "GET",
+        credentials: "same-origin"
+      }
+    );
+
+    if (!refreshResponse.ok) {
+      throw new Error(
+        "Documents envoyés, mais impossible d'actualiser la liste."
+      );
+    }
+
+    const refreshed = await refreshResponse.json();
+
+    setRegistrationDocuments(
+      Array.isArray(refreshed.documents)
+        ? refreshed.documents
+        : []
+    );
+
+    setDraftCV(null);
+    setDraftDocuments([]);
+
+    setFeedback("Documents enregistrés avec succès.");
+  } catch (error) {
+    setFeedback(
+      error instanceof Error
+        ? error.message
+        : "Erreur lors du téléversement."
+    );
+  } finally {
+    setSending(false);
+  }
+};
   const submit = async () => { setSending(true); setFeedback(""); if (await submitMembership()) { setFeedback("Votre demande a été transmise à l’Admin Métier."); setFile(null); onRefresh() } setSending(false) };
   if (status === "loading") return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0180"><GuiCopy id="copy0180.0" /></span><h1 data-gui-copy="copy0181"><GuiCopy id="copy0181.0" /></h1><p data-gui-copy="copy0182"><GuiCopy id="copy0182.0" /></p></section></main>;
   if (status === "anonymous") return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0183"><GuiCopy id="copy0183.0" /></span><h1 data-gui-copy="copy0184">{mode === "login" ? <GuiCopy id="copy0184.0" /> : mode === "register" ? <GuiCopy id="copy0184.1" /> : mode === "admin-register" ? <GuiCopy id="copy0184.2" /> : mode === "forgot" ? <GuiCopy id="copy0184.3" /> : isInviteActivation ? <GuiCopy id="copy0184.4" /> : <GuiCopy id="copy0184.5" />}</h1>
@@ -2562,6 +2659,60 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
             </ul>
           )}
         </div>
+        <div className="additional-data-form">
+  <h3>Ajouter des documents</h3>
+
+  <label>
+    CV professionnel
+    <input
+      type="file"
+      accept=".pdf,.doc,.docx"
+      onChange={(e) =>
+        setDraftCV(e.target.files?.[0] || null)
+      }
+    />
+    <small>
+      {draftCV?.name || "Aucun CV sélectionné"}
+    </small>
+  </label>
+
+  <label>
+    {requestedRole === "freelance"
+      ? "Diplômes ou certifications"
+      : "Justificatifs professionnels"}
+
+    <input
+      type="file"
+      accept=".pdf,.jpg,.jpeg,.png"
+      multiple
+      onChange={(e) =>
+        setDraftDocuments(Array.from(e.target.files || []))
+      }
+    />
+
+    <small>
+      {draftDocuments.length > 0
+        ? `${draftDocuments.length} document(s) sélectionné(s)`
+        : "Aucun document sélectionné"}
+    </small>
+  </label>
+</div>
+
+<button
+  type="button"
+  className="primary login-submit"
+  disabled={
+    sending ||
+    !selectedRegistrationId ||
+    (!draftCV && draftDocuments.length === 0)
+  }
+  onClick={uploadDraftDocuments}
+>
+  {sending
+    ? "Envoi en cours..."
+    : "Envoyer les documents"}
+</button>
+
         <button
           type="button"
           className="primary login-submit"

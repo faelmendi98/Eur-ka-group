@@ -53,9 +53,13 @@ ON registration_requests (user_id);
 
 -- Éviter plusieurs candidatures simultanées
 -- pour le même métier et le même rôle
-CREATE UNIQUE INDEX IF NOT EXISTS idx_registration_requests_pending
+CREATE UNIQUE INDEX IF NOT EXISTS idx_registration_requests_open
 ON registration_requests (user_id, trade_id, requested_role)
-WHERE status IN ('pending', 'needs_information');
+WHERE status IN (
+    'draft',
+    'pending',
+    'needs_information'
+);
 
 -- Documents associés aux candidatures professionnelles
 
@@ -80,6 +84,7 @@ CREATE TABLE IF NOT EXISTS registration_documents (
     storage_path TEXT NOT NULL,
     mime_type TEXT NOT NULL,
     size_bytes BIGINT NOT NULL CHECK (size_bytes > 0),
+    content_hash TEXT,
 
     uploaded_at TIMESTAMPTZ NOT NULL
         DEFAULT CURRENT_TIMESTAMP
@@ -88,3 +93,12 @@ CREATE TABLE IF NOT EXISTS registration_documents (
 -- Retrouver les documents d'une candidature
 CREATE INDEX IF NOT EXISTS idx_registration_documents_request
 ON registration_documents (registration_request_id);
+
+-- Empêcher les documents identiques dans un même dossier
+CREATE UNIQUE INDEX IF NOT EXISTS
+idx_registration_documents_unique_hash
+ON registration_documents (
+    registration_request_id,
+    content_hash
+)
+WHERE content_hash IS NOT NULL;

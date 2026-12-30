@@ -713,6 +713,26 @@ request: Request,
     );
   }
 
+  // Empêcher plusieurs CV pour un même dossier
+if (documentType === "cv") {
+  const existingCV = await env.DB.prepare(
+    `SELECT id
+     FROM registration_documents
+     WHERE registration_request_id = ?
+       AND document_type = 'cv'
+     LIMIT 1`
+  )
+    .bind(registrationRequestId)
+    .first<{ id: string }>();
+
+  if (existingCV) {
+    return fail(
+      "Un CV existe déjà pour ce dossier. Le remplacement sera disponible prochainement.",
+      409,
+      "cv_already_exists"
+    );
+  }
+}
   const result = await storeRegistrationDocument(
     env,
     file,
@@ -1000,10 +1020,43 @@ async function handleRegistrationRequests(
     const storagePath =
       `registrations/${registrationRequestId}/${documentId}`;
 
-    // Enregistrement dans Supabase Storage
-    await env.BUCKET.put(
-      storagePath,
-      await file.arrayBuffer(),
+    // Lire le fichier une seule fois
+const fileBuffer = await file.arrayBuffer();
+
+// Calculer l'empreinte SHA-256
+const hashBuffer = await crypto.subtle.digest(
+  "SHA-256",
+  fileBuffer
+);
+
+const contentHash = Array.from(
+  new Uint8Array(hashBuffer)
+)
+  .map((byte) => byte.toString(16).padStart(2, "0"))
+  .join("");
+
+ // Vérifier si un fichier identique existe déjà
+const existingDocument = await env.DB.prepare(
+  `SELECT id
+   FROM registration_documents
+   WHERE registration_request_id = ?
+     AND content_hash = ?
+   LIMIT 1`
+)
+  .bind(registrationRequestId, contentHash)
+  .first<{ id: string }>();
+
+if (existingDocument) {
+  return fail(
+    "Ce document a déjà été déposé dans ce dossier.",
+    409,
+    "duplicate_document"
+  );
+}
+// Enregistrer le fichier dans le stockage
+await env.BUCKET.put(
+  storagePath,
+  fileBuffer,
       {
         httpMetadata: {
           contentType:
@@ -1019,18 +1072,20 @@ async function handleRegistrationRequests(
     // Enregistrement des métadonnées en base
     try {
       await env.DB.prepare(
-        `INSERT INTO registration_documents
-       (
-         id,
-         registration_request_id,
-         document_type,
-         file_name,
-         storage_path,
-         mime_type,
-         size_bytes
-       )
-       VALUES (?,?,?,?,?,?,?)`
-      )
+  `INSERT INTO registration_documents
+   (
+     id,
+     registration_request_id,
+     document_type,
+     file_name,
+     storage_path,
+     mime_type,
+     size_bytes,
+     content_hash
+   )
+   VALUES (?,?,?,?,?,?,?,?)`
+)
+
         .bind(
           documentId,
           registrationRequestId,
@@ -1038,19 +1093,59 @@ async function handleRegistrationRequests(
           originalName,
           storagePath,
           file.type || "application/octet-stream",
-          file.size
+          file.size,
+          contentHash
         )
         .run();
-    } catch {
-      // Nettoyage si l'insertion SQL échoue
-      await env.BUCKET.delete(storagePath);
+    } catch (error) {
+  // Supprimer le fichier si l'insertion SQL échoue
+  try {
+    await env.BUCKET.delete(storagePath);
+  } catch (cleanupError) {
+    console.error(
+      "Impossible de nettoyer le fichier après une erreur SQL.",
+      cleanupError
+    );
+  }
 
+  // Vérifier si un document identique a été enregistré
+  // par une autre requête simultanée
+  try {
+    const duplicate = await env.DB.prepare(
+      `SELECT id
+       FROM registration_documents
+       WHERE registration_request_id = ?
+         AND content_hash = ?
+       LIMIT 1`
+    )
+      .bind(registrationRequestId, contentHash)
+      .first<{ id: string }>();
+
+    if (duplicate) {
       return fail(
-        "Impossible d'enregistrer le document.",
-        500,
-        "document_storage_error"
+        "Ce document existe déjà dans ce dossier.",
+        409,
+        "duplicate_document"
       );
     }
+  } catch (verificationError) {
+    console.error(
+      "Impossible de vérifier le doublon.",
+      verificationError
+    );
+  }
+
+  console.error(
+    "Erreur lors de l'enregistrement du document.",
+    error
+  );
+
+  return fail(
+    "Impossible d'enregistrer le document.",
+    500,
+    "document_storage_error"
+  );
+}
 
     return {
       id: documentId,
