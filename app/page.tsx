@@ -1911,6 +1911,7 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
         );
         return;
       }
+
       try {
         if (requestedRole === "freelance") {
           if (!freelanceCV || freelanceDiplomas.length === 0) {
@@ -1961,46 +1962,43 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
     await onRefresh(result.session); setSending(false);
   };
   const saveRegistrationDraft = async () => {
-    if (!selectedRegistrationId) {
-      setFeedback("Aucun brouillon sélectionné.");
-      return;
-    }
+  if (!tradeId || !["freelance", "mandataire"].includes(requestedRole)) {
+    setFeedback("Veuillez sélectionner un métier et un type de compte.");
+    return;
+  }
 
     setSending(true);
     setFeedback("");
 
     try {
-      const response = await fetch(
-        "/api/v1/registration-requests",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json"
-          },
-          credentials: "same-origin",
-          body: JSON.stringify({
-            registrationId: selectedRegistrationId,
-            tradeId,
-            role: requestedRole,
+      const response = await fetch("/api/v1/registration-requests", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+        },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          ...(selectedRegistrationId
+            ? { registrationId: selectedRegistrationId }
+            : {}),
+          tradeId,
+          role: requestedRole,
 
-            companyName: additionalData.companyName,
-            professionalStatus: additionalData.professionalStatus,
-            phone: additionalData.phone,
-            address: additionalData.address,
-            experience: additionalData.experience,
-            skills: additionalData.skills,
-            services: additionalData.services,
-            availability:
-              requestedRole === "freelance"
-                ? additionalData.availability
-                : "",
-            interventionArea:
-              requestedRole === "mandataire"
-                ? additionalData.interventionArea
-                : ""
-          })
-        }
-      );
+          companyName: additionalData.companyName,
+          professionalStatus: additionalData.professionalStatus,
+          phone: additionalData.phone,
+          address: additionalData.address,
+          experience: additionalData.experience,
+          skills: additionalData.skills,
+          services: additionalData.services,
+          availability:
+            requestedRole === "freelance" ? additionalData.availability : "",
+          interventionArea:
+            requestedRole === "mandataire"
+              ? additionalData.interventionArea
+              : "",
+        }),
+      });
 
       const result = await response.json().catch(() => ({}));
 
@@ -2010,7 +2008,16 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
         );
       }
 
-      setFeedback("Votre brouillon a été enregistré avec succès.");
+      if (result.id) {
+        setSelectedRegistrationId(result.id);
+      }
+
+      setFeedback(
+        result.existing
+          ? "Votre brouillon a été mis à jour avec succès."
+          : "Votre brouillon a été créé avec succès.",
+      );
+
     } catch (error) {
       setFeedback(
         error instanceof Error
@@ -2036,44 +2043,16 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
   setFeedback("");
 
   try {
-    const uploadFile = async (
-      file: File,
-      documentType: "cv" | "diploma" | "professional_proof"
-    ) => {
-      const form = new FormData();
-
-      form.set("registrationRequestId", selectedRegistrationId);
-      form.set("documentType", documentType);
-      form.set("file", file);
-
-      const response = await fetch(
-        "/api/v1/registration-documents",
-        {
-          method: "POST",
-          credentials: "same-origin",
-          body: form
-        }
-      );
-
-      const result = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(
-          result.error || "Impossible d'envoyer le document."
-        );
-      }
-    };
 
     if (draftCV) {
-      await uploadFile(draftCV, "cv");
+      await uploadRegistrationFile(selectedRegistrationId, draftCV, "cv");
     }
 
     for (const document of draftDocuments) {
-      await uploadFile(
+      await uploadRegistrationFile(
+        selectedRegistrationId,
         document,
-        requestedRole === "freelance"
-          ? "diploma"
-          : "professional_proof"
+        requestedRole === "freelance" ? "diploma" : "professional_proof",
       );
     }
 
