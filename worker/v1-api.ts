@@ -566,6 +566,10 @@ async function handleAdminInvitations(request: Request, env: V1Env, auth: Auth, 
 }
 
 async function handleRegistrationDocuments(
+  request: Request,
+  env: V1Env,
+  auth: Auth
+) {
   if (request.method === "GET") {
   const url = new URL(request.url);
 
@@ -611,10 +615,6 @@ async function handleRegistrationDocuments(
     documents: documents.results
   });
 }
-request: Request,
-  env: V1Env,
-    auth: Auth
-) {
   if (request.method !== "POST") {
     return fail("Méthode non autorisée.", 405);
   }
@@ -928,9 +928,10 @@ async function handleRegistrationRequests(
       },
       201
     );
-
-    return fail("Méthode non autorisée.", 405);
   }
+
+  return fail("Méthode non autorisée.", 405);
+}
 
   async function handleMembershipRequests(request: Request, env: V1Env, auth: Auth, requestId?: string, action?: string) {
     if (request.method === "POST" && !requestId) {
