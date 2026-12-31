@@ -1857,102 +1857,10 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
     if (mode === "forgot") { setSending(false); setFeedback(result.message || "Si ce compte existe, un e-mail de réinitialisation a été envoyé."); setMode("reset"); return }
     if (mode === "reset") { if (isInviteActivation && inviteRefreshToken) { const sessionResponse = await fetch("/api/v1/auth/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ accessToken: resetCode, refreshToken: inviteRefreshToken, expiresIn: 3600 }) }); if (!sessionResponse.ok) { const sessionResult = await sessionResponse.json().catch(() => ({})); setSending(false); setFeedback(sessionResult.error || "Mot de passe défini, mais la connexion n’a pas pu être activée. Réessayez de vous connecter."); return } setSending(false); setIsInviteActivation(false); setInviteRefreshToken(""); setNewPassword(""); onRefresh(); return } setSending(false); setFeedback("Mot de passe modifié. Vous pouvez vous connecter."); setPassword(""); setNewPassword(""); setMode("login"); return }
     if (mode === "register") {
-      const registrationResponse = await fetch(
-        "/api/v1/registration-requests",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json"
-          },
-          credentials: "same-origin",
-          body: JSON.stringify({
-            tradeId,
-            role: requestedRole,
-
-            companyName: additionalData.companyName,
-            professionalStatus: additionalData.professionalStatus,
-            phone: additionalData.phone,
-            address: additionalData.address,
-            experience: additionalData.experience,
-            skills: additionalData.skills,
-            services: additionalData.services,
-            availability:
-              requestedRole === "freelance"
-                ? additionalData.availability
-                : "",
-            interventionArea:
-              requestedRole === "mandataire"
-                ? additionalData.interventionArea
-                : ""
-          })
-
-        }
-      );
-
-      const registrationResult = await registrationResponse
-        .json()
-        .catch(() => ({}));
-
-      if (!registrationResponse.ok) {
-        setSending(false);
-        setFeedback(
-          registrationResult.error ||
-          "Compte créé, mais le dossier d'inscription n'a pas pu être enregistré."
-        );
-        return;
-      }
-
-      const registrationId = registrationResult.id;
-
-      if (!registrationId) {
-        setSending(false);
-        setFeedback(
-          "Le dossier a été créé, mais son identifiant est introuvable."
-        );
-        return;
-      }
-
-      try {
-        if (requestedRole === "freelance") {
-          if (!freelanceCV || freelanceDiplomas.length === 0) {
-            setSending(false);
-            setFeedback(
-              "Le CV et au moins un diplôme sont obligatoires pour un Freelance."
-            );
-            return;
-          }
-
-          await uploadRegistrationFile(registrationId, freelanceCV, "cv");
-
-          for (const diploma of freelanceDiplomas) {
-            await uploadRegistrationFile(registrationId, diploma, "diploma");
-          }
-        }
-
-        if (requestedRole === "mandataire") {
-          if (mandataireCV) {
-            await uploadRegistrationFile(registrationId, mandataireCV, "cv");
-          }
-
-          for (const document of mandataireDocuments) {
-            await uploadRegistrationFile(
-              registrationId,
-              document,
-              "professional_proof"
-            );
-          }
-        }
-      } catch (error) {
-        setSending(false);
-        setFeedback(
-          error instanceof Error
-            ? error.message
-            : "Erreur lors de l'envoi des documents."
-        );
-        return;
-      }
       setSending(false);
-      setFeedback("Compte et dossier d'inscription créés avec succès.");
+      setFeedback(
+        "Compte créé avec succès. Vous pouvez maintenant compléter votre inscription professionnelle.",
+      );
       setPassword("");
       setFile(null);
 
