@@ -1,3 +1,4 @@
 {
-    "chat.agent.maxRequests": 10
+    "chat.agent.maxRequests": 10,
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
 }

@@ -1821,6 +1821,31 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
   useEffect(() => { if (status !== "anonymous") return; void fetch("/api/v1/public/trades", { cache: "no-store" }).then(response => response.json()).then(data => setPublicTrades((data.trades || []).map((trade: any) => ({ id: trade.id, name: trade.name, adminName: "", adhesionDocument: { id: "", name: "", description: "", fileName: "", url: "#" } })))).catch(() => undefined) }, [status, mode]);
   useEffect(() => { if (!publicTrades.some(trade => trade.id === tradeId)) setTradeId(publicTrades[0]?.id || "") }, [tradeId, publicTrades]);
   const submitMembership = async () => { if (!tradeId || !file) return false; const form = new FormData(); form.set("tradeId", tradeId); form.set("role", requestedRole); form.set("message", message); form.set("file", file); const response = await fetch("/api/v1/membership-requests", { method: "POST", body: form }); const result = await response.json().catch(() => ({ error: "Le service d’adhésion a rencontré un problème." })); if (!response.ok) { setFeedback(result.error || "Demande impossible."); return false } return true };
+  const uploadRegistrationFile = async (
+    registrationId: string,
+    file: File,
+    documentType: string,
+  ) => {
+    const form = new FormData();
+
+    form.set("registrationRequestId", registrationId);
+    form.set("documentType", documentType);
+    form.set("file", file);
+
+    const response = await fetch("/api/v1/registration-documents", {
+      method: "POST",
+      credentials: "same-origin",
+      body: form,
+    });
+
+    const result = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      throw new Error(result.error || "Impossible d'envoyer le document.");
+    }
+
+    return result;
+  };
   const authSubmit = async () => {
     if ((mode === "register" || mode === "admin-register") && !emailIsValid) { setFeedback("Adresse e-mail invalide."); return }
     setSending(true); setFeedback("");
@@ -1886,36 +1911,6 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
         );
         return;
       }
-      const uploadRegistrationFile = async (
-        file: File,
-        documentType: string
-      ) => {
-        const form = new FormData();
-
-        form.set("registrationRequestId", registrationId);
-        form.set("documentType", documentType);
-        form.set("file", file);
-
-        const response = await fetch(
-          "/api/v1/registration-documents",
-          {
-            method: "POST",
-            credentials: "same-origin",
-            body: form
-          }
-        );
-
-        const result = await response.json().catch(() => ({}));
-
-        if (!response.ok) {
-          throw new Error(
-            result.error || "Impossible d'envoyer le document."
-          );
-        }
-
-        return result;
-      };
-
       try {
         if (requestedRole === "freelance") {
           if (!freelanceCV || freelanceDiplomas.length === 0) {
@@ -1926,20 +1921,21 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
             return;
           }
 
-          await uploadRegistrationFile(freelanceCV, "cv");
+          await uploadRegistrationFile(registrationId, freelanceCV, "cv");
 
           for (const diploma of freelanceDiplomas) {
-            await uploadRegistrationFile(diploma, "diploma");
+            await uploadRegistrationFile(registrationId, diploma, "diploma");
           }
         }
 
         if (requestedRole === "mandataire") {
           if (mandataireCV) {
-            await uploadRegistrationFile(mandataireCV, "cv");
+            await uploadRegistrationFile(registrationId, mandataireCV, "cv");
           }
 
           for (const document of mandataireDocuments) {
             await uploadRegistrationFile(
+              registrationId,
               document,
               "professional_proof"
             );
@@ -2494,7 +2490,7 @@ function ProductionAccessScreen({ status, identity, trades, pendingInfo, error, 
     {mode === "reset" && <label data-gui-copy="copy1257"><GuiCopy id="copy1257.0" /><input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} autoComplete="new-password" /><small>{isInviteActivation ? "Choisissez un mot de passe pour votre compte. " : ""}10 caractères minimum, dont un chiffre.</small></label>}
     {feedback && <p className="auth-feedback">{feedback}</p>}
     {sending && <p data-gui-copy="copy0187" className="auth-feedback" role="status" aria-live="polite">{mode === "login" ? <GuiCopy id="copy0187.0" /> : mode === "register" ? <GuiCopy id="copy0187.1" /> : <GuiCopy id="copy0187.2" />}</p>}
-    <button data-gui-copy="copy0188" className="primary login-submit" disabled={sending || (mode !== "reset" && !emailValue) || (mode === "login" && !password) || (mode === "register" && (!displayName || !password || !tradeId || !file)) || (mode === "admin-register" && (!displayName || !password || !invitationCode)) || (mode === "reset" && (!resetCode || newPassword.length < 10 || !/\d/.test(newPassword)))} onClick={authSubmit}>{sending ? (mode === "login" ? <GuiCopy id="copy0188.0" /> : <GuiCopy id="copy0188.1" />) : mode === "login" ? <GuiCopy id="copy0188.2" /> : mode === "register" ? <GuiCopy id="copy0188.3" /> : mode === "admin-register" ? <GuiCopy id="copy0188.4" /> : mode === "forgot" ? <GuiCopy id="copy0188.5" /> : isInviteActivation ? <GuiCopy id="copy0188.6" /> : <GuiCopy id="copy0188.7" />}</button>
+    <button data-gui-copy="copy0188" className="primary login-submit" disabled={sending || (mode !== "reset" && !emailValue) || (mode === "login" && !password) || (mode === "register" && (!displayName || !password)) || (mode === "admin-register" && (!displayName || !password || !invitationCode)) || (mode === "reset" && (!resetCode || newPassword.length < 10 || !/\d/.test(newPassword)))} onClick={authSubmit}>{sending ? (mode === "login" ? <GuiCopy id="copy0188.0" /> : <GuiCopy id="copy0188.1" />) : mode === "login" ? <GuiCopy id="copy0188.2" /> : mode === "register" ? <GuiCopy id="copy0188.3" /> : mode === "admin-register" ? <GuiCopy id="copy0188.4" /> : mode === "forgot" ? <GuiCopy id="copy0188.5" /> : isInviteActivation ? <GuiCopy id="copy0188.6" /> : <GuiCopy id="copy0188.7" />}</button>
     <div className="auth-links">{mode !== "login" && <button data-gui-copy="copy0189" onClick={() => { setMode("login"); setFeedback("") }}><GuiCopy id="copy0189.0" /></button>}{mode === "login" && <><button data-gui-copy="copy0190" onClick={() => { setMode("register"); setFeedback("") }}><GuiCopy id="copy0190.0" /></button><button data-gui-copy="copy0191" onClick={() => { setMode("admin-register"); setFeedback("") }}><GuiCopy id="copy0191.0" /></button><button data-gui-copy="copy0192" onClick={() => { setMode("forgot"); setFeedback("") }}><GuiCopy id="copy0192.0" /></button></>}</div><LegalLinks /></section></main>;
   if (status === "error") return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0193"><GuiCopy id="copy0193.0" /></span><h1 data-gui-copy="copy0194"><GuiCopy id="copy0194.0" /></h1><p>{error || "Impossible de charger la plateforme."}</p><button data-gui-copy="copy0195" className="primary login-submit" onClick={onRefresh}><GuiCopy id="copy0195.0" /></button></section></main>;
   if (pendingInfo) return <main className="login-screen"><section className="login-card"><EurekaLogo /><span data-gui-copy="copy0196"><GuiCopy id="copy0196.0" /></span><h1>Bonjour {identity?.name}</h1><p data-gui-copy="copy0197">{pendingInfo.kind === "admin" ? <GuiCopy id="copy0197.0" /> : <GuiCopy id="copy0197.1" />}</p><small>{pendingInfo.label}</small><button data-gui-copy="copy0198" className="login-membership" onClick={async () => { await fetch("/api/v1/auth/logout", { method: "POST" }); location.reload() }}><GuiCopy id="copy0198.0" /></button></section></main>;
