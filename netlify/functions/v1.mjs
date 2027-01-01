@@ -342,11 +342,6 @@ export function createHandler({
           return fail(400, "Vérifiez l’adresse e-mail et le mot de passe.", "signup_rejected");
         }
         try {
-          await bucket.put(storageKey, await file.arrayBuffer(), {
-            httpMetadata: { contentType: file.type || "application/octet-stream" },
-            customMetadata: { originalName, documentId },
-          });
-          storageUploaded = true;
           await sql.begin(async (transaction) => {
             await transaction`
               INSERT INTO public.users

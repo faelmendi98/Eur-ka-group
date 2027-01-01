@@ -3889,6 +3889,7 @@ function ProductionAccessScreen({
   const [password, setPassword] = useState("");
   const [passwordTouched, setPasswordTouched] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [registrationSucceeded, setRegistrationSucceeded] = useState(false);
   const [confirmPasswordTouched, setConfirmPasswordTouched] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -4324,10 +4325,12 @@ function ProductionAccessScreen({
     }
     if (mode === "register") {
       setSending(false);
+      setRegistrationSucceeded(true);
       setFeedback(
         "Votre compte a été créé. Vérifiez votre adresse e-mail pour l'activer. Vous pourrez ensuite compléter votre inscription professionnelle.",
       );
       setPassword("");
+      setConfirmPassword("");
       setFile(null);
 
       await onRefresh();
@@ -4492,6 +4495,39 @@ function ProductionAccessScreen({
         </section>
       </main>
     );
+    if (status === "anonymous" && registrationSucceeded) {
+  return (
+    <main className="login-screen">
+      <section className="login-card">
+        <EurekaLogo />
+
+        <h1>Compte créé avec succès</h1>
+
+        <p>
+          Votre compte Eur-ka Group a été créé.
+        </p>
+
+        <p>
+          Vérifiez votre adresse e-mail pour l'activer.
+          Vous pourrez ensuite vous connecter et compléter
+          votre inscription professionnelle.
+        </p>
+
+        <button
+          type="button"
+          className="primary login-submit"
+          onClick={() => {
+            setRegistrationSucceeded(false);
+            setMode("login");
+            setFeedback("");
+          }}
+        >
+          Retour à la connexion
+        </button>
+      </section>
+    </main>
+  );
+}
   if (status === "anonymous")
     return (
       <main className="login-screen">
