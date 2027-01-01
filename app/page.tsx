@@ -3886,8 +3886,10 @@ function ProductionAccessScreen({
   >("login");
   const [emailValue, setEmailValue] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
+  const [loginIdentifierTouched, setLoginIdentifierTouched] = useState(false);
   const [password, setPassword] = useState("");
   const [passwordTouched, setPasswordTouched] = useState(false);
+  const [loginPasswordTouched, setLoginPasswordTouched] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState("");
   const [registrationSucceeded, setRegistrationSucceeded] = useState(false);
   const [confirmPasswordTouched, setConfirmPasswordTouched] = useState(false);
@@ -4636,8 +4638,19 @@ function ProductionAccessScreen({
                   if (mode === "register") {
                     setEmailTouched(true);
                   }
+
+                  if (mode === "login") {
+                    setLoginIdentifierTouched(true);
+                  }
                 }}
               />
+              {mode === "login" &&
+                loginIdentifierTouched &&
+                !emailValue.trim() && (
+                  <small role="alert" style={{ color: "#e57373" }}>
+                    Ce champ est obligatoire.
+                  </small>
+                )}
               {mode === "register" && emailTouched && !emailValue.trim() && (
                 <small role="alert" style={{ color: "#e57373" }}>
                   Ce champ est obligatoire.
@@ -4667,16 +4680,30 @@ function ProductionAccessScreen({
                   if (mode === "register") {
                     setPasswordTouched(true);
                   }
-                }}
+
+                  if (mode === "login") {
+                    setLoginPasswordTouched(true);
+                  }
+                                }}
               />
+
+              {mode === "login" &&
+                loginPasswordTouched &&
+                !password && (
+                  <small role="alert" style={{ color: "#e57373" }}>
+                    Ce champ est obligatoire.
+                  </small>
+                )}
               {mode === "register" && passwordTouched && !password && (
                 <small role="alert" style={{ color: "#e57373" }}>
                   Ce champ est obligatoire.
                 </small>
               )}
-              <small data-gui-copy="copy0185">
-                <GuiCopy id="copy0185.0" />
-              </small>
+              {mode === "register" && (
+                <small data-gui-copy="copy0185">
+                  <GuiCopy id="copy0185.0" />
+                </small>
+              )}
               {mode === "register" &&
                 password.length > 0 &&
                 password.length < 15 && (
