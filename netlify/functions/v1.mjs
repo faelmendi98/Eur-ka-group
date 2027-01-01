@@ -283,33 +283,24 @@ export function createHandler({
         const displayName = typeof value("name") === "string" ? value("name").trim() : "";
         const email = typeof value("email") === "string" ? value("email").trim().toLowerCase() : "";
         const password = typeof value("password") === "string" ? value("password") : "";
-        const tradeId = typeof value("tradeId") === "string" ? value("tradeId").trim() : "";
-        const role = typeof value("role") === "string" ? value("role").trim() : "";
-        const message = typeof value("message") === "string" ? value("message").trim() : "";
-        const file = form?.get("file");
         if (input?.invitationCode) {
           return fail(501, "L’activation d’une invitation administrateur n’est pas encore migrée.", "route_not_migrated");
         }
-        if (!displayName || !email || !tradeId || !["freelance", "mandataire"].includes(role)
-          || password.length < 10 || password.length > 128 || !/\d/.test(password)
-          || !(file instanceof File)) {
-          return fail(400, "Complétez le compte, le métier, le mot de passe et le document d’adhésion.", "validation_error");
+        if (
+          !displayName ||
+          !email ||
+          password.length < 15 ||
+          password.length > 128
+        ) {
+          return fail(
+            400,
+            "Veuillez renseigner votre nom, votre adresse e-mail et un mot de passe de 15 caractères minimum.",
+            "validation_error",
+          );
         }
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           return fail(400, "Adresse e-mail invalide.", "invalid_email");
         }
-        if (file.size === 0 || file.size > 20 * 1024 * 1024) {
-          return fail(413, "Le document doit être compris entre 1 octet et 20 Mo.", "file_size");
-        }
-        const originalName = file.name.replace(/[\\/\0]/g, "_").slice(0, 180);
-        const extension = (originalName.split(".").pop() || "").toLowerCase();
-        if (!["doc", "docx", "xls", "xlsx", "pdf"].includes(extension)) {
-          return fail(415, "Ce format de document d’adhésion n’est pas autorisé.", "file_type");
-        }
-        const [trade] = await sql`
-          SELECT id FROM public.trades WHERE id = ${tradeId} AND status = 'active' LIMIT 1
-        `;
-        if (!trade) return fail(400, "Métier indisponible.", "invalid_trade");
         const [duplicate] = await sql`
           SELECT id FROM public.users WHERE email = ${email} LIMIT 1
         `;
@@ -329,10 +320,6 @@ export function createHandler({
         if (!eurekaEmail) throw new Error("Could not allocate a unique Eurêka login.");
 
         const userId = `usr_${crypto.randomUUID()}`;
-        const requestId = `mreq_${crypto.randomUUID()}`;
-        const documentId = `doc_${crypto.randomUUID()}`;
-        const storageKey = `trades/${tradeId}/workflow/adhesion/${documentId}`;
-        const bucket = createSupabaseBucket({ baseUrl, serviceKey, fetchImpl });
         const redirectOrigin = origin || `https://${headers.host || "netlify.local"}`;
         const authResponse = await fetchImpl(new URL(`/auth/v1/signup?redirect_to=${encodeURIComponent(new URL("/?auth=verify", redirectOrigin).href)}`, baseUrl), {
           method: "POST",
@@ -354,7 +341,6 @@ export function createHandler({
         if (Array.isArray(authUser.identities) && authUser.identities.length === 0) {
           return fail(400, "Vérifiez l’adresse e-mail et le mot de passe.", "signup_rejected");
         }
-        let storageUploaded = false;
         try {
           await bucket.put(storageKey, await file.arrayBuffer(), {
             httpMetadata: { contentType: file.type || "application/octet-stream" },
@@ -369,25 +355,8 @@ export function createHandler({
                 (${userId}, ${`supabase:${authUser.id}`}, ${authUser.id}, ${email}, ${eurekaEmail}, ${displayName}, 0, 'active')
             `;
             await transaction`INSERT INTO public.profiles (user_id) VALUES (${userId})`;
-            await transaction`
-              INSERT INTO public.membership_requests (id, trade_id, user_id, requested_role, message)
-              VALUES (${requestId}, ${tradeId}, ${userId}, ${role}, ${message || null})
-            `;
-            await transaction`
-              INSERT INTO public.documents
-                (id, trade_id, membership_request_id, area, owner_user_id, original_name, storage_key, mime_type, size_bytes, visibility)
-              VALUES
-                (${documentId}, ${tradeId}, ${requestId}, 'adhesion', ${userId}, ${originalName}, ${storageKey}, ${file.type || "application/octet-stream"}, ${file.size}, 'membership_request')
-            `;
           });
         } catch (error) {
-          if (storageUploaded) {
-            try {
-              await bucket.delete(storageKey);
-            } catch (cleanupError) {
-              console.error("supabase_signup_storage_cleanup_failed", cleanupError instanceof Error ? cleanupError.message : "unknown");
-            }
-          }
           try {
             const cleanupResponse = await fetchImpl(new URL(`/auth/v1/admin/users/${encodeURIComponent(authUser.id)}`, baseUrl), {
               method: "DELETE",
@@ -403,8 +372,10 @@ export function createHandler({
         return response(201, {
           ok: true,
           eurekaEmail,
-          message: "Vérifiez votre e-mail pour confirmer le compte. Votre demande sera ensuite examinée par l’Admin Métier.",
+          message:
+            "Votre compte a été créé. Vérifiez votre adresse e-mail pour l'activer. Vous pourrez ensuite compléter votre inscription professionnelle.",
         });
+
       }
 
       if (route === "/session" && httpMethod === "GET") {
