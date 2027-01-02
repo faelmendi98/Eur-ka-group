@@ -502,21 +502,29 @@ test("login reports upstream failures without disguising them as bad credentials
   assert.equal(JSON.parse(result.body).code, "auth_service_unavailable");
 });
 
-test("registration creates a confirmed-auth workflow request and stores its private document", async () => {
+test("registration creates an account without a professional dossier", async () => {
   const statements = [];
+
   const sql = async (strings, ...values) => {
     const query = strings.join("?").replace(/\s+/g, " ").trim();
     statements.push({ query, values });
-    if (query.includes("FROM public.trades")) return [{ id: "trade-1" }];
+
+    if (query.includes("SELECT id FROM public.users")) return [];
+    if (query.includes("SELECT 1 FROM public.users")) return [];
+
     return [];
   };
+
   sql.begin = async (callback) => callback(sql);
   sql.end = async () => {};
+
   const upstreamRequests = [];
+
   const handler = createHandler({
     createSql: () => sql,
     fetchImpl: async (url, init) => {
       upstreamRequests.push({ url: String(url), init });
+
       if (String(url).includes("/auth/v1/signup")) {
         return Response.json({
           user: {
@@ -524,38 +532,60 @@ test("registration creates a confirmed-auth workflow request and stores its priv
             email: "new@example.test",
             identities: [{ identity_id: "identity-1" }],
           },
-        }, { status: 200 });
+        });
       }
+
       return new Response(null, { status: 200 });
     },
   });
-  const form = new FormData();
-  form.set("name", "Nouveau Membre");
-  form.set("email", "new@example.test");
-  form.set("password", "StrongPass123");
-  form.set("tradeId", "trade-1");
-  form.set("role", "freelance");
-  form.set("file", new File(["document"], "adhesion.pdf", { type: "application/pdf" }));
-  const request = new Request("https://example.test/api/v1/auth/register", {
-    method: "POST",
-    body: form,
-  });
-  const result = await handler({
-    httpMethod: "POST",
-    path: "/.netlify/functions/v1",
-    rawUrl: "https://example.test/.netlify/functions/v1",
-    queryStringParameters: { route: "auth/register" },
-    headers: Object.fromEntries(request.headers),
-    body: await request.text(),
-  });
+
+  const result = await handler(
+    event("/auth/register", {
+      method: "POST",
+      headers: { origin: "https://example.test" },
+      body: {
+        name: "Nouveau Membre",
+        email: "new@example.test",
+        password: "MotDePasseLong123!",
+      },
+    })
+  );
 
   assert.equal(result.statusCode, 201);
-  assert.match(JSON.parse(result.body).message, /Vérifiez votre e-mail/);
-  assert.ok(upstreamRequests.some(({ url }) => url.includes("/auth/v1/signup")));
-  assert.ok(upstreamRequests.some(({ url }) => url.includes("/storage/v1/object/eureka-documents/")));
-  assert.ok(statements.some(({ query }) => query.includes("INSERT INTO public.membership_requests")));
-  assert.ok(statements.some(({ query }) => query.includes("INSERT INTO public.documents")));
-  assert.ok(statements.every(({ values }) => !values.includes("StrongPass123")));
+
+  const responseBody = JSON.parse(result.body);
+
+  assert.equal(responseBody.ok, true);
+
+  assert.ok(
+    upstreamRequests.some(({ url }) =>
+      url.includes("/auth/v1/signup")
+    )
+  );
+
+  assert.ok(
+    statements.some(({ query }) =>
+      query.includes("INSERT INTO public.users")
+    )
+  );
+
+  assert.ok(
+    !statements.some(({ query }) =>
+      query.includes("INSERT INTO public.membership_requests")
+    )
+  );
+
+  assert.ok(
+    !upstreamRequests.some(({ url }) =>
+      url.includes("/storage/v1/object/")
+    )
+  );
+
+  assert.ok(
+    statements.every(({ values }) =>
+      !values.includes("MotDePasseLong123!")
+    )
+  );
 });
 
 test("email confirmation verifies the token before issuing HttpOnly session cookies", async () => {
